@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}中了么{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/zcool-kuaile.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261216f">
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <div class="wrap {% block wrap_class %}{% endblock %}">
+    <header class="topbar">
+      <div class="brand-row">
+        <div class="brand"><span class="brand-mark">彩</span>中了么</div>
+        <p class="lucky-slogan" id="lucky-slogan" aria-hidden="true" aria-label="{{ lucky_slogan }}">{% for ch in lucky_slogan %}<span class="ch ch-{{ loop.index0 % 6 }}">{% if ch == ' ' %}&nbsp;{% else %}{{ ch }}{% endif %}</span>{% endfor %}</p>
+      </div>
+      <nav class="nav">
+        <a href="{{ url_for('query_page', game=game|default('ssq')) }}" class="{% if request.endpoint == 'query_page' %}active{% endif %}">查询</a>
+        <a href="{{ url_for('pick_page', game=game|default('ssq')) }}" class="{% if request.endpoint == 'pick_page' %}active{% endif %}">选号</a>
+        <a href="{{ url_for('analysis_page', game=game|default('ssq')) }}" class="{% if request.endpoint == 'analysis_page' %}active{% endif %}">分析</a>
+        <a href="{{ url_for('ops_page', game=game|default('ssq')) }}" class="{% if request.endpoint == 'ops_page' %}active{% endif %}">运维</a>
+      </nav>
+    </header>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="flash {{ category }}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </div>
+  <script>
+  (() => {
+    const el = document.getElementById('lucky-slogan');
+    if (!el) return;
+    const KEY = 'esh_site_visited';
+    let navType = 'navigate';
+    try {
+      const nav = performance.getEntriesByType('navigation')[0];
+      if (nav && nav.type) navType = nav.type;
+    } catch (_) {}
+    const visited = sessionStorage.getItem(KEY) === '1';
+    const show = navType === 'reload' || (navType === 'navigate' && !visited);
+    sessionStorage.setItem(KEY, '1');
+    if (!show) return;
+    el.classList.add('is-on');
+    el.setAttribute('aria-hidden', 'false');
+    setTimeout(() => {
+      el.classList.add('is-leaving');
+      el.classList.remove('is-on');
+      el.setAttribute('aria-hidden', 'true');
+      setTimeout(() => { el.hidden = true; }, 450);
+    }, 10000);
+  })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

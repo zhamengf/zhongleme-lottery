@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+{% block title %}查询 · {{ games[game].name }} · 中了么{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/flatpickr/flatpickr.min.css') }}">
+{% endblock %}
+{% block content %}
+{% set g = games[game] %}
+<div class="tabs-row">
+  <div class="tabs">
+    {% for key, info in games.items() %}
+      <a href="{{ url_for('query_page', game=key) }}" class="{% if key == game %}active{% endif %}">{{ info.name }}</a>
+    {% endfor %}
+  </div>
+  <div class="meta-inline">
+    <span>本地期数：{{ total }}</span>
+    <span>最新期号：{{ latest_issue or '—' }}</span>
+  </div>
+</div>
+
+<section class="card">
+  <h2>查询条件</h2>
+  <form method="post" class="form-grid query-form" id="query-form">
+    <input type="hidden" name="action" value="query">
+    <label>
+      期号
+      <input type="text" name="issue" value="{{ form.issue }}" placeholder="如 2026142" autocomplete="off">
+    </label>
+    <label class="date-field">
+      <span class="date-label-row">
+        <span>开奖日期</span>
+        <span class="draw-days-pill">开奖日 · {{ g.draw_weekday_labels }}</span>
+      </span>
+      <input
+        type="text"
+        name="draw_date"
+        id="draw-date"
+        class="date-input"
+        value="{{ form.draw_date }}"
+        placeholder="选择开奖日"
+        autocomplete="off"
+        readonly
+        data-draw-days='{{ g.draw_weekdays_js | tojson }}'
+        data-draw-labels="{{ g.draw_weekday_labels }}"
+      >
+    </label>
+    <button class="btn query-submit" type="submit">查询</button>
+  </form>
+  <p id="date-hint" class="date-hint" hidden></p>
+</section>
+
+{% if result %}
+<section class="card result-stack">
+  <div>
+    {% if result.status == 'found' %}
+      <span class="status-pill ok">已找到</span>
+    {% elif result.status == 'not_drawn' %}
+      <span class="status-pill warn">尚未开奖</span>
+    {% elif result.status == 'not_found' %}
+      <span class="status-pill bad">无记录</span>
+    {% else %}
+      <span class="status-pill bad">{{ result.status }}</span>
+    {% endif %}
+    {% if result.refreshed %}<span class="status-pill">已更新数据</span>{% endif %}
+  </div>
+  <p style="margin:0">{{ result.message }}</p>
+  {% if result.status == 'found' and result.detail %}
+    <div>
+      <strong>第 {{ result.detail.issue }} 期</strong>
+      <span class="muted"> · {{ result.detail.date }}</span>
+    </div>
+    <div>
+      <div class="muted small">{{ result.detail.main_label }}</div>
+      <div class="balls">
+        {% for n in result.detail.main %}<span class="ball red">{{ n }}</span>{% endfor %}
+      </div>
+    </div>
+    <div>
+      <div class="muted small">{{ result.detail.special_label }}</div>
+      <div class="balls">
+        {% for n in result.detail.special %}<span class="ball blue">{{ n }}</span>{% endfor %}
+      </div>
+    </div>
+  {% elif result.detail %}
+    <p class="muted small" style="margin:0">本地最新：{{ result.detail.latest_issue or '—' }} / {{ result.detail.latest_date or '—' }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card prize-card" id="prize-app"
+         data-game="{{ game }}"
+         data-main-max="{{ g.main_max }}"
+         data-special-max="{{ g.special_max }}"
+         data-main-count="{{ g.main_count }}"
+         data-special-count="{{ g.special_count }}"
+         data-main-label="{{ g.main_label }}"
+         data-special-label="{{ g.special_label }}">
+  <div class="prize-head">
+    <h2>核奖</h2>
+    <span class="muted small" id="prize-ref">
+      {% if result and result.status == 'found' and result.detail %}
+        对照第 {{ result.detail.issue }} 期
+      {% else %}
+        对照最新开奖
+      {% endif %}
+    </span>
+  </div>
+
+  <div class="prize-zone">
+    <div class="zone-head">
+      <h3>{{ g.main_label }}</h3>
+      <span class="zone-stat" id="prize-stat-main"></span>
+    </div>
+    <div class="num-grid prize-grid" id="prize-grid-main"></div>
+  </div>
+
+  <div class="prize-zone">
+    <div class="zone-head">
+      <h3>{{ g.special_label }}</h3>
+      <span class="zone-stat" id="prize-stat-special"></span>
+    </div>
+    <div class="num-grid prize-grid" id="prize-grid-special"></div>
+  </div>
+
+  <div class="prize-actions">
+    <button type="button" class="btn ghost small-btn" id="prize-clear">清空</button>
+    <button type="button" class="btn" id="prize-check">查询是否中奖</button>
+  </div>
+  <div id="prize-result" class="prize-result" hidden></div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/flatpickr/flatpickr.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/flatpickr/l10n/zh.js') }}"></script>
+<script>
+(() => {
+  const issue = document.querySelector('input[name="issue"]');
+  const day = document.getElementById('draw-date');
+  const hint = document.getElementById('date-hint');
+  if (!issue || !day) return;
+
+  let drawDays = [];
+  try { drawDays = JSON.parse(day.dataset.drawDays || '[]'); } catch (_) {}
+  const labels = day.dataset.drawLabels || '';
+
+  function showHint(msg) {
+    if (!hint) return;
+    if (!msg) {
+      hint.hidden = true;
+      hint.textContent = '';
+      return;
+    }
+    hint.hidden = false;
+    hint.textContent = msg;
+  }
+
+  const fp = flatpickr(day, {
+    locale: 'zh',
+    dateFormat: 'Y-m-d',
+    allowInput: false,
+    disableMobile: true,
+    disable: [
+      function (date) {
+        return !drawDays.includes(date.getDay());
+      },
+    ],
+    onChange(selected) {
+      if (selected.length) {
+        issue.value = '';
+        showHint('');
+      }
+    },
+    onOpen() {
+      showHint('');
+    },
+    onDayCreate(_dObj, _dStr, _fp, dayElem) {
+      if (drawDays.includes(dayElem.dateObj.getDay()) && !dayElem.classList.contains('flatpickr-disabled')) {
+        dayElem.classList.add('is-draw-day');
+      }
+    },
+  });
+
+  issue.addEventListener('input', () => {
+    if (issue.value) {
+      fp.clear();
+      showHint('');
+    }
+  });
+
+  document.getElementById('query-form')?.addEventListener('submit', (e) => {
+    if (!day.value) return;
+    const parts = day.value.split('-').map(Number);
+    if (parts.length !== 3) return;
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    if (!drawDays.includes(d.getDay())) {
+      e.preventDefault();
+      showHint(`请选择开奖日（${labels}）`);
+      fp.open();
+    }
+  });
+})();
+
+(() => {
+  const app = document.getElementById('prize-app');
+  if (!app) return;
+  const game = app.dataset.game;
+  const zones = {
+    main: { max: +app.dataset.mainMax, need: +app.dataset.mainCount, selected: new Set(), label: app.dataset.mainLabel },
+    special: { max: +app.dataset.specialMax, need: +app.dataset.specialCount, selected: new Set(), label: app.dataset.specialLabel },
+  };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const pad = (n) => String(n).padStart(2, '0');
+
+  function paint(name) {
+    const z = zones[name];
+    $(`prize-grid-${name}`).querySelectorAll('.num-btn').forEach((b) => {
+      b.classList.toggle('fixed', z.selected.has(+b.dataset.n));
+    });
+    $(`prize-stat-${name}`).textContent = `${z.selected.size}/${z.need}`;
+  }
+
+  function renderZone(name) {
+    const z = zones[name];
+    const grid = $(`prize-grid-${name}`);
+    grid.innerHTML = '';
+    for (let n = 1; n <= z.max; n++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'num-btn';
+      b.textContent = pad(n);
+      b.dataset.n = String(n);
+      grid.appendChild(b);
+    }
+    grid.addEventListener('click', (e) => {
+      const btn = e.target.closest('.num-btn');
+      if (!btn) return;
+      const n = +btn.dataset.n;
+      if (z.selected.has(n)) z.selected.delete(n);
+      else if (z.selected.size < z.need) z.selected.add(n);
+      paint(name);
+    });
+    paint(name);
+  }
+
+  function bandClass(band) {
+    if (band === 'big') return 'prize-band big';
+    if (band === 'mid') return 'prize-band mid';
+    if (band === 'small') return 'prize-band small';
+    return 'prize-band none';
+  }
+
+  $('prize-clear').addEventListener('click', () => {
+    zones.main.selected.clear();
+    zones.special.selected.clear();
+    paint('main');
+    paint('special');
+    const box = $('prize-result');
+    box.hidden = true;
+    box.innerHTML = '';
+  });
+
+  $('prize-check').addEventListener('click', async () => {
+    const btn = $('prize-check');
+    const box = $('prize-result');
+    if (zones.main.selected.size !== zones.main.need || zones.special.selected.size !== zones.special.need) {
+      box.hidden = false;
+      box.innerHTML = `<div class="flash error">请选满 ${zones.main.label} ${zones.main.need} 个、${zones.special.label} ${zones.special.need} 个</div>`;
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const issueEl = document.querySelector('input[name="issue"]');
+      const dayEl = document.getElementById('draw-date');
+      const res = await fetch(`/api/prize/${game}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          main: [...zones.main.selected],
+          special: [...zones.special.selected],
+          issue: issueEl?.value || '',
+          draw_date: dayEl?.value || '',
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || '核奖失败');
+      const d = data.draw;
+      box.hidden = false;
+      box.innerHTML = `
+        <div class="${bandClass(data.band)}">
+          <div class="prize-title">${esc(data.name)}</div>
+          <div class="prize-match">命中 ${esc(data.match)} · ${esc(data.prize_hint)}</div>
+        </div>
+        <div class="prize-compare">
+          <div>
+            <div class="muted small">开奖 · 第 ${esc(d.issue)} 期 · ${esc(d.date)}</div>
+            <div class="balls">
+              ${d.main.map((n) => `<span class="ball red">${esc(n)}</span>`).join('')}
+              <span class="ticket-sep"></span>
+              ${d.special.map((n) => `<span class="ball blue">${esc(n)}</span>`).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="muted small">你的号码</div>
+            <div class="balls">
+              ${data.bet.main.map((n) => `<span class="ball red ${d.main.includes(n) ? 'hit' : ''}">${esc(n)}</span>`).join('')}
+              <span class="ticket-sep"></span>
+              ${data.bet.special.map((n) => `<span class="ball blue ${d.special.includes(n) ? 'hit' : ''}">${esc(n)}</span>`).join('')}
+            </div>
+          </div>
+        </div>
+        <p class="prize-tip">${esc(data.tip)}</p>`;
+      $('prize-ref').textContent = `对照第 ${d.issue} 期`;
+    } catch (err) {
+      box.hidden = false;
+      box.innerHTML = `<div class="flash error">${esc(err.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  renderZone('main');
+  renderZone('special');
+})();
+</script>
+{% endblock %}

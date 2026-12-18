@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block body_class %}page-analysis{% endblock %}
+{% block wrap_class %}analysis-shell{% endblock %}
+{% block title %}分析 · {{ games[game].name }} · 中了么{% endblock %}
+{% block head %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+{% endblock %}
+{% block content %}
+<div class="page-fixed">
+  <div class="tabs-row">
+    <div class="tabs">
+      {% for key, info in games.items() %}
+        <a href="{{ url_for('analysis_page', game=key, module=module, window=window) }}" class="{% if key == game %}active{% endif %}">{{ info.name }}</a>
+      {% endfor %}
+    </div>
+    <div class="meta-inline">
+      <span>本地期数：{{ total }}</span>
+      <span>最新期号：{{ latest_issue or '—' }}</span>
+    </div>
+  </div>
+</div>
+
+<div class="analysis-layout">
+  <aside class="side-menu">
+    <div class="group-label">目录</div>
+    {% for m in modules %}
+      <a href="{{ url_for('analysis_page', game=game, module=m.id, window=window) }}"
+         class="{% if m.id == module %}active{% endif %}"
+         data-module="{{ m.id }}">{{ m.title }}</a>
+    {% endfor %}
+  </aside>
+
+  <aside class="explain-col" id="explain-panel">
+    <div class="group-label">说明</div>
+    <div class="explain-body muted">加载中…</div>
+  </aside>
+
+  <section class="result-col">
+    <div class="toolbar">
+      <div class="segmented" id="window-seg" role="group" aria-label="样本窗口">
+        {% for w in windows %}
+          <button type="button" data-window="{{ w.id }}" class="{% if w.id == window %}active{% endif %}">{{ w.label }}</button>
+        {% endfor %}
+      </div>
+      <button type="button" class="refresh-btn" id="btn-refresh" title="刷新">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+        </svg>
+        <span>刷新</span>
+      </button>
+    </div>
+    <div class="result-scroll">
+      <div id="analysis-root"
+           data-game="{{ game }}"
+           data-module="{{ module }}"
+           data-window="{{ window }}">
+        <div class="loading">加载中…</div>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='analysis.js') }}?v=20261216f"></script>
+{% endblock %}

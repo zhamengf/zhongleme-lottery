@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block body_class %}page-ops{% endblock %}
+{% block wrap_class %}ops-shell{% endblock %}
+{% block title %}运维 · {{ games[game].name }} · 中了么{% endblock %}
+{% block content %}
+{% set g = games[game] %}
+<div class="page-fixed">
+  <div class="tabs-row">
+    <div class="tabs">
+      {% for key, info in games.items() %}
+        <a href="{{ url_for('ops_page', game=key) }}" class="{% if key == game %}active{% endif %}">{{ info.name }}</a>
+      {% endfor %}
+    </div>
+    <div class="meta-inline">
+      <span>本地期数：{{ total }}</span>
+      <span>最新期号：{{ latest_issue or '—' }}</span>
+    </div>
+  </div>
+  <div class="ops-topbar" id="ops-app"
+       data-game="{{ game }}"
+       data-main-count="{{ g.main_count }}"
+       data-special-count="{{ g.special_count }}"
+       data-main-max="{{ g.main_max }}"
+       data-special-max="{{ g.special_max }}"
+       data-main-label="{{ g.main_label }}"
+       data-special-label="{{ g.special_label }}">
+    <input type="search" id="ops-q" placeholder="期号 / 日期" autocomplete="off">
+    <button type="button" class="btn" id="ops-search">查询</button>
+    <button type="button" class="btn" id="ops-add">新增</button>
+    <button type="button" class="btn" id="ops-sync">网络更新</button>
+    <div id="ops-msg" class="ops-msg"></div>
+  </div>
+</div>
+
+<section class="card ops-llm-card">
+  <div class="ops-llm-head">
+    <h2>大模型（AI 选号）</h2>
+    <span class="status-pill" id="llm-status">未配置</span>
+  </div>
+  <div class="ops-llm-grid">
+    <label>提供商
+      <select id="llm-provider">
+        <option value="deepseek">DeepSeek</option>
+        <option value="qwen">通义千问</option>
+        <option value="ollama">Ollama（本地）</option>
+        <option value="custom">自定义 OpenAI 兼容</option>
+      </select>
+    </label>
+    <label>Base URL
+      <input type="text" id="llm-base-url" placeholder="https://api.deepseek.com/v1" autocomplete="off">
+    </label>
+    <label>API Key
+      <input type="password" id="llm-api-key" placeholder="Ollama 可留空" autocomplete="off">
+    </label>
+    <label>模型
+      <input type="text" id="llm-model" list="llm-model-list" placeholder="deepseek-chat" autocomplete="off">
+      <datalist id="llm-model-list"></datalist>
+    </label>
+    <label>Temperature
+      <input type="number" id="llm-temperature" min="0" max="2" step="0.1" value="0.4">
+    </label>
+  </div>
+  <p class="muted small" id="llm-hint" style="margin:0"></p>
+  <div class="ops-editor-actions">
+    <button type="button" class="btn" id="llm-save">保存配置</button>
+    <button type="button" class="btn ghost" id="llm-test">测试连接</button>
+  </div>
+</section>
+
+<div class="ops-layout">
+  <section class="card ops-table-card">
+    <div class="ops-table-wrap">
+      <table class="ops-table">
+        <thead>
+          <tr>
+            <th>期号</th>
+            <th>开奖日期</th>
+            <th>{{ g.main_label }}</th>
+            <th>{{ g.special_label }}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="ops-tbody"></tbody>
+      </table>
+    </div>
+    <div class="ops-pager">
+      <button type="button" class="btn ghost small-btn" id="ops-prev">上一页</button>
+      <span id="ops-page-stat" class="muted small"></span>
+      <button type="button" class="btn ghost small-btn" id="ops-next">下一页</button>
+    </div>
+  </section>
+
+  <aside class="card ops-editor" id="ops-editor" hidden>
+    <h2 id="ops-editor-title">编辑</h2>
+    <label>期号<input type="text" id="ops-issue" autocomplete="off"></label>
+    <label>开奖日期<input type="date" id="ops-date"></label>
+    <label>{{ g.main_label }}（空格分隔）
+      <input type="text" id="ops-main" placeholder="如 {% if game == 'ssq' %}01 02 03 04 05 06{% else %}01 02 03 04 05{% endif %}" autocomplete="off">
+    </label>
+    <label>{{ g.special_label }}（空格分隔）
+      <input type="text" id="ops-special" placeholder="如 {% if game == 'ssq' %}16{% else %}01 02{% endif %}" autocomplete="off">
+    </label>
+    <div class="ops-editor-actions">
+      <button type="button" class="btn" id="ops-save">保存</button>
+      <button type="button" class="btn ghost" id="ops-cancel">取消</button>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='ops.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,44 @@
+# 密钥与本机配置（含大模型 API Key）
+.env
+.env.*
+lottery/data/llm_config.json
+*.pem
+*.jks
+*.keystore
+
+# Python 虚拟环境与缓存
+lottery/.venv/
+.venv/
+venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# 分析缓存，打开页面时会重新生成
+lottery/data/analysis/
+
+# 内网离线安装包。installers 里有超过 100MB 的文件，GitHub 拒绝接收
+lottery/offline/
+
+# Android 构建产物与本机 SDK 路径
+apk/.gradle/
+apk/**/build/
+apk/local.properties
+*.apk
+*.aab
+*.ap_
+
+# 编辑器。本目录里的 .cursor 规则属于另一个项目
+.idea/
+*.iml
+.vscode/
+.cursor/
+
+# 本机操作手册，不提交
+docs/提交到GitHub.md
+
+# 系统与日志
+.DS_Store
+Thumbs.db
+*.log

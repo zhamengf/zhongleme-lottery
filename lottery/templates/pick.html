@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block body_class %}page-pick{% endblock %}
+{% block wrap_class %}pick-shell{% endblock %}
+{% block title %}选号 · {{ games[game].name }} · 中了么{% endblock %}
+{% block content %}
+{% set g = games[game] %}
+<div class="page-fixed">
+  <div class="tabs-row">
+    <div class="tabs">
+      {% for key, info in games.items() %}
+        <a href="{{ url_for('pick_page', game=key) }}" class="{% if key == game %}active{% endif %}">{{ info.name }}</a>
+      {% endfor %}
+    </div>
+    <div class="meta-inline">
+      <span>本地期数：{{ total }}</span>
+      <span>最新期号：{{ latest_issue or '—' }}</span>
+    </div>
+  </div>
+
+  <div class="pick-topbar" id="pick-app"
+       data-game="{{ game }}"
+       data-main-max="{{ g.main_max }}"
+       data-special-max="{{ g.special_max }}"
+       data-main-count="{{ g.main_count }}"
+       data-special-count="{{ g.special_count }}"
+       data-odd-min="{{ band_odd[0] }}" data-odd-max="{{ band_odd[1] }}"
+       data-big-min="{{ band_big[0] }}" data-big-max="{{ band_big[1] }}"
+       data-sum-min="{{ band_sum[0] }}" data-sum-max="{{ band_sum[1] }}"
+       data-repeat-min="{{ band_repeat[0] }}" data-repeat-max="{{ band_repeat[1] }}">
+    <label class="pick-field">
+      注数
+      <input type="number" id="p-count" min="1" max="100" value="5">
+    </label>
+    <label class="pick-field">
+      循环次数
+      <input type="number" id="p-loops" min="1" max="5000" placeholder="不填">
+    </label>
+    <div class="pick-mode-btns" role="group" aria-label="选号方式">
+      <button type="button" class="btn" id="btn-free" data-mode="free">自由随机选号</button>
+      <button type="button" class="btn" id="btn-rules" data-mode="rules">分析规则选号</button>
+      <button type="button" class="btn" id="btn-ai" data-mode="ai">内置算法选号</button>
+      <button type="button" class="btn" id="btn-llm" data-mode="llm">AI 选号</button>
+      <span class="pick-help" tabindex="0" aria-label="选号逻辑说明">
+        <span class="pick-help-btn" aria-hidden="true">?</span>
+        <span class="pick-help-tip" role="tooltip">
+          <strong>自由随机选号</strong>
+          按左侧固定/排除与条件偏好加权随机出号；偏好为「随机」时即纯随机。
+          <strong>分析规则选号</strong>
+          在用户偏好之上套用分析页口径：默认热温冷配比，并自动收紧未填的奇偶/大小/和值/重号/跨度，过滤三区与 012 路为空。
+          <strong>内置算法选号</strong>
+          双色球用「形态热号」「多信号融合」，大乐透用「遗漏回归」「形态热号」；候选按置信度排序出票（置信度非中奖概率）。
+          <strong>AI 选号</strong>
+          需先在运维页配置大模型 URL / API Key / 模型；系统用 LangChain Agent 携带内置 skill 与分析数据生成推荐，仅供娱乐。
+          <strong>循环次数</strong>
+          留空则前三种方式仍直接出号。填写后按该次数反复选号，主号、特别号各自计出现次数，从高到低分成所填注数。
+          <strong>均衡区间</strong>
+          把奇数、大号、和值、重号收成大约覆盖八成组合的范围。填进去之后仍要自己点选号。
+        </span>
+      </span>
+    </div>
+    <div id="pick-msg" class="pick-msg"></div>
+  </div>
+</div>
+
+<div class="pick-layout">
+  <aside class="pick-config-col">
+    <div class="card pick-block">
+      <div class="pick-row between">
+        <div class="segmented" id="mode-seg" role="group" aria-label="选号模式">
+          <button type="button" data-mode="fixed" class="active">固定</button>
+          <button type="button" data-mode="excluded">排除</button>
+        </div>
+        <button type="button" class="btn ghost small-btn" id="btn-clear">清空</button>
+      </div>
+
+      <div class="zone" data-zone="main">
+        <div class="zone-head">
+          <h3>{{ g.main_label }}</h3>
+          <span class="zone-stat" id="stat-main"></span>
+        </div>
+        <div class="num-grid" id="grid-main"></div>
+      </div>
+
+      <div class="zone" data-zone="special">
+        <div class="zone-head">
+          <h3>{{ g.special_label }}</h3>
+          <span class="zone-stat" id="stat-special"></span>
+        </div>
+        <div class="num-grid" id="grid-special"></div>
+      </div>
+    </div>
+
+    <div class="card pick-block">
+      <div class="zone-head">
+        <h3>条件</h3>
+        <button type="button" class="btn ghost small-btn" id="btn-balance">均衡区间</button>
+      </div>
+      <div class="cond-grid">
+        <div class="cond">
+          <span class="cond-label">奇数个数</span>
+          <div class="range"><input type="number" id="odd_min" min="0" max="{{ g.main_count }}" placeholder="不限"><i>–</i><input type="number" id="odd_max" min="0" max="{{ g.main_count }}" placeholder="不限"></div>
+        </div>
+        <div class="cond">
+          <span class="cond-label">大号个数</span>
+          <div class="range"><input type="number" id="big_min" min="0" max="{{ g.main_count }}" placeholder="不限"><i>–</i><input type="number" id="big_max" min="0" max="{{ g.main_count }}" placeholder="不限"></div>
+        </div>
+        <div class="cond">
+          <span class="cond-label">和值</span>
+          <div class="range"><input type="number" id="sum_min" min="0" placeholder="不限"><i>–</i><input type="number" id="sum_max" min="0" placeholder="不限"></div>
+        </div>
+        <div class="cond">
+          <span class="cond-label">与上期重号</span>
+          <div class="range"><input type="number" id="repeat_min" min="0" max="{{ g.main_count }}" placeholder="不限"><i>–</i><input type="number" id="repeat_max" min="0" max="{{ g.main_count }}" placeholder="不限"></div>
+        </div>
+        <div class="cond">
+          <span class="cond-label">连号</span>
+          <div class="segmented" id="seg-consecutive" role="group">
+            <button type="button" data-v="any" class="active">不限</button>
+            <button type="button" data-v="with">含连号</button>
+            <button type="button" data-v="without">无连号</button>
+          </div>
+        </div>
+        <div class="cond">
+          <span class="cond-label">偏好</span>
+          <div class="segmented" id="seg-strategy" role="group">
+            <button type="button" data-v="random" class="active">随机</button>
+            <button type="button" data-v="hot">热号</button>
+            <button type="button" data-v="cold">冷号</button>
+            <button type="button" data-v="omission">遗漏</button>
+          </div>
+        </div>
+        <div class="cond">
+          <span class="cond-label">偏好窗口</span>
+          <select id="p-window">
+            {% for w in windows %}
+              <option value="{{ w.id }}" {% if w.id == '100' %}selected{% endif %}>{{ w.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <label class="cond check">
+          <input type="checkbox" id="p-avoid"> 排除历史已开出组合
+        </label>
+      </div>
+    </div>
+  </aside>
+
+  <section class="pick-result-col">
+    <p class="pick-disclaimer">免责声明：选号结果仅供娱乐参考，不构成投注建议；彩票开奖具有随机性，请理性购彩、量力而行。</p>
+    <div class="pick-panel">
+      <div class="result-head">
+        <h2>本次结果 <span class="zone-stat" id="result-stat"></span></h2>
+        <button type="button" class="btn ghost small-btn" id="btn-add-all" disabled>全部加入</button>
+      </div>
+      <div class="panel-scroll">
+        <ol class="ticket-list" id="ticket-list"></ol>
+      </div>
+    </div>
+
+    <div class="pick-panel selected-panel">
+      <div class="result-head">
+        <h2>选中区 <span class="zone-stat" id="selected-stat"></span></h2>
+        <div class="result-actions">
+          <button type="button" class="btn ghost small-btn" id="btn-clear-selected" disabled>清空</button>
+          <button type="button" class="refresh-btn" id="btn-copy" disabled>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>
+            <span>复制</span>
+          </button>
+        </div>
+      </div>
+      <div class="panel-scroll">
+        <ol class="ticket-list" id="selected-list"></ol>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='pick.js') }}?v=20261217"></script>
+{% endblock %}
