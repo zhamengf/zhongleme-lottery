@@ -98,9 +98,13 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -925,12 +929,12 @@ private fun TrendFitRow(
     modifier: Modifier = Modifier.height(cellH),
 ) {
     Box(modifier) {
+        TrendRowLinks(trend, index, Modifier.matchParentSize())
         Row(Modifier.fillMaxSize()) {
             row.cells.forEachIndexed { cellIndex, item ->
-                TrendDot(item.hit, item.text, kindAt(trend, cellIndex), cellW, cellH, Modifier.weight(1f).fillMaxHeight())
+                TrendDot(item.hit, item.text, kindAt(trend, cellIndex), Modifier.weight(1f).fillMaxHeight())
             }
         }
-        TrendRowLinks(trend, index, cellW, cellH, Modifier.matchParentSize())
     }
 }
 
@@ -939,51 +943,73 @@ private fun TrendDot(
     hit: Boolean,
     text: String,
     kind: String,
-    cellW: Dp,
-    cellH: Dp,
-    modifier: Modifier = Modifier.width(cellW).height(cellH),
+    modifier: Modifier = Modifier,
 ) {
-    val side = if (cellW < cellH) cellW else cellH
-    val font = if (side < 16.dp) 7.sp else if (side < 24.dp) 8.sp else 11.sp
-    Box(modifier.background(Card), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.background(Card), contentAlignment = Alignment.Center) {
+        val side = if (maxWidth < maxHeight) maxWidth else maxHeight
+        val ball = side * 0.86f
+        val font = (ball.value * 0.46f).sp
         if (hit) {
             Box(
-                Modifier.size(side * 0.78f).clip(CircleShape).background(if (kind == "special") BlueBall else RedBall),
+                Modifier.size(ball).background(if (kind == "special") BlueBall else RedBall, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(text, color = OnPrimary, fontSize = font, fontWeight = FontWeight.Bold, maxLines = 1)
+                TrendNum(text, OnPrimary, font, bold = true)
             }
         } else if (side >= 10.dp) {
-            Text(text, color = Miss, fontSize = font, maxLines = 1)
+            TrendNum(text, Miss, font)
         }
     }
 }
 
 @Composable
-private fun TrendRowLinks(trend: TrendBlock, rowIndex: Int, cellW: Dp, cellH: Dp, modifier: Modifier = Modifier) {
-    if (rowIndex >= trend.rows.lastIndex) return
+private fun TrendNum(text: String, color: Color, font: TextUnit, bold: Boolean = false) {
+    Text(
+        text,
+        color = color,
+        fontSize = font,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Visible,
+        textAlign = TextAlign.Center,
+        style = TextStyle(
+            lineHeight = font,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        ),
+    )
+}
+
+@Composable
+private fun TrendRowLinks(trend: TrendBlock, rowIndex: Int, modifier: Modifier = Modifier) {
     val cols = currentCells(trend)
     val mainColor = RedBall
     val specialColor = BlueBall
     val current = trend.rows[rowIndex]
-    val next = trend.rows[rowIndex + 1]
+    val prev = trend.rows.getOrNull(rowIndex - 1)
+    val next = trend.rows.getOrNull(rowIndex + 1)
     Canvas(modifier) {
         val cellWPx = size.width / cols
         val cellHPx = size.height
-        val pad = minOf(cellWPx, cellHPx) * 0.42f
+        val pad = minOf(cellWPx, cellHPx) * 0.43f
         fun center(index: Int, row: Int) = Offset(index * cellWPx + cellWPx / 2f, row * cellHPx + cellHPx / 2f)
-        for (kind in listOf("main", "special")) {
-            val color = if (kind == "special") specialColor else mainColor
-            val from = hitIndexes(trend, current, kind)
-            val to = hitIndexes(trend, next, kind)
-            val n = minOf(from.size, to.size)
-            for (k in 0 until n) {
-                val a = center(from[k], 0)
-                val b = center(to[k], 1)
-                val seg = trimLine(a, b, pad) ?: continue
-                drawLine(color.copy(alpha = 0.8f), seg.first, seg.second, strokeWidth = 2.2f)
+        fun connect(fromRow: TrendRow, toRow: TrendRow, fromSlot: Int, toSlot: Int) {
+            for (kind in listOf("main", "special")) {
+                val color = if (kind == "special") specialColor else mainColor
+                val from = hitIndexes(trend, fromRow, kind)
+                val to = hitIndexes(trend, toRow, kind)
+                val n = minOf(from.size, to.size)
+                for (k in 0 until n) {
+                    val a = center(from[k], fromSlot)
+                    val b = center(to[k], toSlot)
+                    val trimmed = trimLine(a, b, pad) ?: continue
+                    val vis = clipSeg(trimmed.first, trimmed.second, size.width, size.height) ?: continue
+                    drawLine(color.copy(alpha = 0.8f), vis.first, vis.second, strokeWidth = 2.2f)
+                }
             }
         }
+        if (prev != null) connect(prev, current, -1, 0)
+        if (next != null) connect(current, next, 0, 1)
     }
 }
 
@@ -1014,4 +1040,25 @@ private fun trimLine(a: Offset, b: Offset, pad: Float): Pair<Offset, Offset>? {
     val ux = delta.x / len
     val uy = delta.y / len
     return Offset(a.x + ux * pad, a.y + uy * pad) to Offset(b.x - ux * pad, b.y - uy * pad)
+}
+
+private fun clipSeg(a: Offset, b: Offset, w: Float, h: Float): Pair<Offset, Offset>? {
+    var t0 = 0f
+    var t1 = 1f
+    val dx = b.x - a.x
+    val dy = b.y - a.y
+    fun clip(p: Float, q: Float): Boolean {
+        if (p == 0f) return q >= 0f
+        val r = q / p
+        if (p < 0f) {
+            if (r > t1) return false
+            if (r > t0) t0 = r
+        } else {
+            if (r < t0) return false
+            if (r < t1) t1 = r
+        }
+        return true
+    }
+    if (!clip(-dx, a.x) || !clip(dx, w - a.x) || !clip(-dy, a.y) || !clip(dy, h - a.y) || t0 > t1) return null
+    return Offset(a.x + t0 * dx, a.y + t0 * dy) to Offset(a.x + t1 * dx, a.y + t1 * dy)
 }
