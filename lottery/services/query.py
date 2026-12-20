@@ -162,25 +162,18 @@ def query_draw(
     # Missing locally — try official incremental update
     ok, err = _refresh(game)
     refreshed = ok
-    if not ok:
-        return QueryResult(
-            "error",
-            f"本地无记录，尝试更新失败：{err}",
-            game,
-            refreshed=False,
-        )
-
-    rows = load_rows(game)
-    row = _find_by_issue(rows, issue_q) if issue_q else _find_by_date(rows, date_q)  # type: ignore[arg-type]
-    if row:
-        return QueryResult(
-            "found",
-            "已从官网更新并找到该期",
-            game,
-            row=row,
-            refreshed=True,
-            detail=_format_balls(game, row),
-        )
+    if ok:
+        rows = load_rows(game)
+        row = _find_by_issue(rows, issue_q) if issue_q else _find_by_date(rows, date_q)  # type: ignore[arg-type]
+        if row:
+            return QueryResult(
+                "found",
+                "已从官网更新并找到该期",
+                game,
+                row=row,
+                refreshed=True,
+                detail=_format_balls(game, row),
+            )
 
     latest_issue, latest_date = _latest_info(rows)
     today = date.today().isoformat()
@@ -197,6 +190,8 @@ def query_draw(
             )
         weekday = datetime.strptime(date_q, "%Y-%m-%d").weekday()
         if weekday not in m["draw_weekdays"]:
+            if not ok:
+                return QueryResult("error", f"本地无记录，尝试更新失败：{err}", game, refreshed=False)
             return QueryResult(
                 "not_found",
                 f"{date_q} 不是{m['name']}开奖日（更新后仍无记录）",
@@ -212,6 +207,8 @@ def query_draw(
                 refreshed=refreshed,
                 detail={"latest_issue": latest_issue, "latest_date": latest_date},
             )
+        if not ok:
+            return QueryResult("error", f"本地无记录，尝试更新失败：{err}", game, refreshed=False)
         return QueryResult(
             "not_found",
             f"未找到 {date_q} 的开奖记录",
@@ -230,6 +227,8 @@ def query_draw(
             refreshed=refreshed,
             detail={"latest_issue": latest_issue, "latest_date": latest_date},
         )
+    if not ok:
+        return QueryResult("error", f"本地无记录，尝试更新失败：{err}", game, refreshed=False)
     return QueryResult(
         "not_found",
         f"未找到期号 {issue_q}",

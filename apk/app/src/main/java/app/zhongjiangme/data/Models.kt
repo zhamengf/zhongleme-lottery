@@ -3,15 +3,22 @@ package app.zhongjiangme.data
 import android.content.Context
 
 class AppPrefs(context: Context) {
-    private val sp = context.getSharedPreferences("lottery", Context.MODE_PRIVATE)
-
-    var baseUrl: String
-        get() = sp.getString("base_url", "") ?: ""
-        set(value) = sp.edit().putString("base_url", value).apply()
+    private val app = context.applicationContext
+    private val sp = app.getSharedPreferences("lottery", Context.MODE_PRIVATE)
 
     var game: String
         get() = sp.getString("game", "ssq") ?: "ssq"
-        set(value) = sp.edit().putString("game", value).apply()
+        set(value) {
+            sp.edit().putString("game", value).apply()
+            DurableStore.syncAsync(app)
+        }
+
+    var palette: String
+        get() = sp.getString("palette", "pine") ?: "pine"
+        set(value) {
+            sp.edit().putString("palette", value).apply()
+            DurableStore.syncAsync(app)
+        }
 }
 
 data class Balance(
@@ -90,6 +97,8 @@ data class Meta(
         )
     }
 }
+
+data class IssuePoint(val issue: String, val date: String)
 
 data class DrawDetail(
     val issue: String = "",

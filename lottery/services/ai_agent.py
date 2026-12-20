@@ -202,30 +202,10 @@ def _validate_tickets(game: str, tickets_raw: Any, count: int) -> list[dict[str,
     return out
 
 
-def generate_ai_pick(game: str, params: dict[str, Any]) -> dict[str, Any]:
-    if game not in ("ssq", "dlt"):
-        raise AiPickError("未知彩种")
-
-    try:
-        from langchain_core.messages import HumanMessage
-        from langgraph.prebuilt import create_react_agent
-    except ImportError as exc:
-        raise AiPickError(
-            "未安装 LangChain 依赖，请执行: .venv/bin/pip install langchain langchain-openai langgraph"
-        ) from exc
-
-    from services.llm_config import build_chat_model
-
-    try:
-        llm, cfg = build_chat_model(timeout=120)
-    except ValueError as exc:
-        raise AiPickError(str(exc)) from exc
-
-    m = meta(game)
+def _pick_args(game: str, params: dict[str, Any]) -> tuple[int, str, dict[str, Any]]:
     count = int(params.get("count") or 5)
     count = max(1, min(20, count))
     window = str(params.get("window") or "100")
-
     user_prefs = {
         "count": count,
         "window": window,
@@ -245,7 +225,83 @@ def generate_ai_pick(game: str, params: dict[str, Any]) -> dict[str, Any]:
         "strategy": params.get("strategy") or "random",
         "avoid_history": bool(params.get("avoid_history")),
     }
+    return count, window, user_prefs
 
+
+def _generate_http(game: str, count: int, window: str, user_prefs: dict[str, Any]) -> dict[str, Any]:
+    """没有 LangChain 时，把规则和分析摘要一次交给 OpenAI 兼容接口。"""
+    from services.llm_config import complete_chat
+
+    m = meta(game)
+    digest: dict[str, Any] = {}
+    for module in ANALYSIS_MODULES_FOR_AI:
+        try:
+            digest[module] = _compact_module(get_module_analysis(game, module, window))
+        except Exception as exc:  # noqa: BLE001
+            digest[module] = {"error": str(exc)}
+    rules = {
+        "game": game,
+        "name": m["name"],
+        "main_label": m["main_label"],
+        "special_label": m["special_label"],
+        "main_count": m["main_count"],
+        "special_count": m["special_count"],
+        "main_max": m["main_max"],
+        "special_max": m["special_max"],
+    }
+    prompt = (
+        _skill_text()
+        + "\n\n规则："
+        + json.dumps(rules, ensure_ascii=False)
+        + "\n分析摘要："
+        + json.dumps(digest, ensure_ascii=False)
+        + f"\n请为{m['name']}生成 {count} 注。用户约束："
+        + json.dumps(user_prefs, ensure_ascii=False)
+        + '\n只输出 JSON：{"summary":"...","tickets":[{"main":[1],"special":[1],"reason":"..."}]}'
+        + "号码用整数，区内不重复，不要输出其它文字。"
+    )
+    try:
+        text, cfg = complete_chat(prompt, timeout=120)
+    except ValueError as exc:
+        raise AiPickError(str(exc)) from exc
+    data = _extract_json(text)
+    tickets = _validate_tickets(game, data.get("tickets"), count)
+    warnings: list[str] = []
+    if len(tickets) < count:
+        warnings.append(f"模型仅给出 {len(tickets)} 注有效号码")
+    return {
+        "game": game,
+        "mode": "llm",
+        "strategy": "http",
+        "requested": count,
+        "generated": len(tickets),
+        "tickets": tickets,
+        "warnings": warnings,
+        "summary": str(data.get("summary") or "")[:300],
+        "model": cfg["model"],
+        "provider": cfg.get("provider"),
+    }
+
+
+def generate_ai_pick(game: str, params: dict[str, Any]) -> dict[str, Any]:
+    if game not in ("ssq", "dlt"):
+        raise AiPickError("未知彩种")
+
+    count, window, user_prefs = _pick_args(game, params)
+    try:
+        from langchain_core.messages import HumanMessage
+        from langgraph.prebuilt import create_react_agent
+    except ImportError:
+        return _generate_http(game, count, window, user_prefs)
+
+    from services.llm_config import build_chat_model
+
+    try:
+        llm, cfg = build_chat_model(timeout=120)
+    except ValueError as exc:
+        raise AiPickError(str(exc)) from exc
+
+    m = meta(game)
     tools = _build_tools(game, window)
     agent = create_react_agent(llm, tools, prompt=_skill_text())
 

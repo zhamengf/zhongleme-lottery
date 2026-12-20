@@ -39,6 +39,16 @@ DLT_FIELDS = [
 
 GAME_FIELDS = {"ssq": SSQ_FIELDS, "dlt": DLT_FIELDS}
 GAME_PATHS = {"ssq": DATA_DIR / "ssq.csv", "dlt": DATA_DIR / "dlt.csv"}
+_ROWS_CACHE: dict[str, tuple[float, list[dict[str, str]]]] = {}
+
+
+def set_data_dir(path: str | os.PathLike[str]) -> None:
+    """把开奖 CSV、分析缓存和大模型配置指到可写目录。网站不调用，保持默认 data/。"""
+    global DATA_DIR, GAME_PATHS
+    DATA_DIR = Path(path)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    GAME_PATHS = {"ssq": DATA_DIR / "ssq.csv", "dlt": DATA_DIR / "dlt.csv"}
+    _ROWS_CACHE.clear()
 
 
 def csv_path(game: str) -> Path:
@@ -50,9 +60,16 @@ def csv_path(game: str) -> Path:
 def load_rows(game: str) -> list[dict[str, str]]:
     path = csv_path(game)
     if not path.exists():
+        _ROWS_CACHE.pop(game, None)
         return []
+    mtime = path.stat().st_mtime
+    hit = _ROWS_CACHE.get(game)
+    if hit and hit[0] == mtime:
+        return list(hit[1])
     with path.open("r", encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
+        rows = list(csv.DictReader(f))
+    _ROWS_CACHE[game] = (mtime, rows)
+    return list(rows)
 
 
 def latest_issue(game: str) -> str | None:
@@ -151,4 +168,5 @@ def save_rows(game: str, rows: list[dict[str, str]]) -> Path:
         except OSError:
             pass
         raise
+    _ROWS_CACHE.pop(game, None)
     return path

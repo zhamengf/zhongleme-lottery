@@ -23,8 +23,15 @@ lottery/offline/
 
 # Android 构建产物与本机 SDK 路径
 apk/.gradle/
+apk/.kotlin/
 apk/**/build/
 apk/local.properties
+apk/app/src/main/python/analysis/
+apk/app/src/main/python/services/
+apk/app/src/main/python/sources/
+apk/app/src/main/python/skills/
+apk/app/src/main/python/fetch.py
+apk/app/src/main/assets/seed/
 *.apk
 *.aab
 *.ap_

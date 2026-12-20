@@ -1,221 +1,361 @@
 package app.zhongjiangme.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.zhongjiangme.data.ApiException
+import app.zhongjiangme.data.IssuePoint
 import app.zhongjiangme.data.LotteryApi
-import app.zhongjiangme.data.Meta
-import app.zhongjiangme.data.PrizeResult
 import app.zhongjiangme.data.QueryResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
+import java.time.DayOfWeek
+import java.time.LocalDate
+import kotlin.math.absoluteValue
+import kotlin.math.sin
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QueryScreen(api: LotteryApi, gameId: String, modifier: Modifier = Modifier) {
+fun QueryScreen(
+    api: LotteryApi,
+    gameId: String,
+    onGame: (String) -> Unit,
+    dataEpoch: Int,
+    modifier: Modifier = Modifier,
+) {
     val scope = rememberCoroutineScope()
-    var meta by remember { mutableStateOf(Meta.fallback()) }
-    var issue by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf("") }
-    var showDate by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var checking by remember { mutableStateOf(false) }
+    var issues by remember { mutableStateOf<List<IssuePoint>>(emptyList()) }
     var note by remember { mutableStateOf("") }
     var noteBad by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<QueryResult?>(null) }
-    var mainSel by remember { mutableStateOf(setOf<Int>()) }
-    var spSel by remember { mutableStateOf(setOf<Int>()) }
-    var prize by remember { mutableStateOf<PrizeResult?>(null) }
-    val game = meta.game(gameId)
-    val dateState = rememberDatePickerState()
+    var shown by remember { mutableStateOf<QueryResult?>(null) }
+    var queried by remember { mutableStateOf<IssuePoint?>(null) }
+    var latestIssue by remember { mutableStateOf("") }
+    var querying by remember { mutableStateOf(false) }
 
-    LaunchedEffect(gameId) {
-        mainSel = emptySet()
-        spSel = emptySet()
-        prize = null
-        issue = ""
-        date = ""
-        loading = true
+    LaunchedEffect(gameId, dataEpoch) {
         note = ""
         try {
             val loaded = withContext(Dispatchers.IO) {
-                runCatching { api.meta() }.getOrElse { Meta.fallback() } to api.latest(gameId)
+                val index = try {
+                    api.issues(gameId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                val latest = api.latest(gameId)
+                index to latest
             }
-            meta = loaded.first
-            result = loaded.second
+            val history = loaded.first
+            issues = withUpcoming(gameId, history)
+            latestIssue = history.firstOrNull()?.issue.orEmpty()
+            queried = history.firstOrNull()
+            shown = loaded.second
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             note = e.message ?: "加载失败"
             noteBad = true
-        } finally {
-            loading = false
         }
     }
 
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("本地 ${result?.total ?: "—"} 期 · 最新 ${result?.latestIssue ?: "—"}", color = Muted, fontSize = 13.sp)
-        Panel {
-            Text("查询", fontWeight = FontWeight.SemiBold)
-            Text("开奖日 · ${game.drawLabel}", color = Muted, fontSize = 12.sp)
-            OutlinedTextField(issue, { issue = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("期号") }, placeholder = { Text("如 2026142") })
-            OutlinedTextField(
-                date,
-                { date = it },
-                Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("开奖日期") },
-                placeholder = { Text("YYYY-MM-DD") },
-                trailingIcon = { TextButton(onClick = { showDate = true }) { Text("选择") } },
-            )
-            PrimaryButton("查询", !loading, {
+        val total = shown?.total
+        val latest = shown?.latestIssue?.ifBlank { "—" } ?: "—"
+        Text(
+            "共 ${total ?: "—"} 期，最新期号：$latest",
+            color = Warning,
+            fontSize = 12.sp,
+        )
+        val q = shown
+        Panel(Modifier.fillMaxWidth().height(196.dp)) {
+            val d = q?.detail
+            if (q != null && q.status == "found" && d != null && d.main.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().height(164.dp),
+                    verticalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("第 ${d.issue} 期", fontWeight = FontWeight.Medium, fontSize = 18.sp)
+                        Text(d.date, fontWeight = FontWeight.Medium, fontSize = 18.sp)
+                    }
+                    StretchBalls(d.main, d.special)
+                }
+            } else if (q?.status == "not_drawn") {
+                Column(
+                    Modifier.fillMaxWidth().height(164.dp),
+                    verticalArrangement = Arrangement.SpaceEvenly,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("第 ${queried?.issue ?: "—"} 期", fontWeight = FontWeight.Medium, fontSize = 18.sp)
+                        Text(queried?.date.orEmpty(), fontWeight = FontWeight.Medium, fontSize = 18.sp)
+                    }
+                    Text("未开奖", fontWeight = FontWeight.Medium, fontSize = 22.sp, color = Ink)
+                }
+            } else {
+                Box(Modifier.fillMaxWidth().height(164.dp), contentAlignment = Alignment.Center) {
+                    Text(q?.message?.ifBlank { "无记录" } ?: "", color = if (q?.status == "found") Ink else Danger)
+                }
+            }
+        }
+
+        GameSwitch(gameId, onPick = onGame)
+
+        IssueWheel(
+            issues = issues,
+            anchorIssue = latestIssue,
+            resetKey = "$gameId-$dataEpoch-$latestIssue",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            onQuery = { picked ->
+                if (querying) return@IssueWheel
                 scope.launch {
-                    loading = true
+                    querying = true
                     note = ""
+                    queried = picked
                     try {
-                        result = withContext(Dispatchers.IO) { api.query(gameId, issue, date) }
-                        noteBad = result?.status != "found"
-                        note = result?.message.orEmpty()
+                        val next = withContext(Dispatchers.IO) { api.query(gameId, picked.issue, "") }
+                        shown = next
+                        noteBad = next.status != "found" && next.status != "not_drawn"
+                        note = if (next.status == "found" || next.status == "not_drawn") "" else next.message
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         note = e.message ?: "查询失败"
                         noteBad = true
                     } finally {
-                        loading = false
+                        querying = false
                     }
                 }
-            }, Modifier.fillMaxWidth())
-            if (loading) CircularProgressIndicator(Modifier.padding(top = 4.dp), color = Primary)
-            Note(note, noteBad)
-        }
-
-        result?.let { q ->
-            Panel {
-                val label = when (q.status) {
-                    "found" -> "已找到"
-                    "not_drawn" -> "尚未开奖"
-                    "not_found" -> "无记录"
-                    else -> q.status
-                }
-                Text(label, color = if (q.status == "found") Primary else Danger, fontWeight = FontWeight.SemiBold)
-                if (q.refreshed) Text("已更新数据", color = Muted, fontSize = 12.sp)
-                Text(q.message)
-                val d = q.detail
-                if (q.status == "found" && d != null && d.main.isNotEmpty()) {
-                    Text("第 ${d.issue} 期", fontWeight = FontWeight.SemiBold)
-                    Text(d.date, color = Muted, fontSize = 13.sp)
-                    Text(d.mainLabel.ifBlank { game.mainLabel }, color = Muted, fontSize = 12.sp)
-                    Balls(d.main, emptyList())
-                    Text(d.specialLabel.ifBlank { game.specialLabel }, color = Muted, fontSize = 12.sp)
-                    Balls(emptyList(), d.special)
-                } else if (d != null && (d.latestIssue.isNotBlank() || q.latestIssue.isNotBlank())) {
-                    Text("本地最新 ${d.latestIssue.ifBlank { q.latestIssue }} / ${d.latestDate.ifBlank { q.latestDate }}", color = Muted, fontSize = 13.sp)
-                }
-            }
-        }
-
-        Panel {
-            val ref = result?.detail?.issue?.takeIf { result?.status == "found" && it.isNotBlank() }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("核奖", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(if (ref != null) "对照第 $ref 期" else "对照最新开奖", color = Muted, fontSize = 12.sp)
-            }
-            Text("${game.mainLabel}  ${mainSel.size}/${game.mainCount}", color = Primary, fontSize = 13.sp)
-            NumberGrid(game.mainMax, mainSel) { n ->
-                mainSel = toggleLimited(mainSel, n, game.mainCount)
-            }
-            Text("${game.specialLabel}  ${spSel.size}/${game.specialCount}", color = Primary, fontSize = 13.sp)
-            NumberGrid(game.specialMax, spSel) { n ->
-                spSel = toggleLimited(spSel, n, game.specialCount)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GhostButton("清空", true, {
-                    mainSel = emptySet()
-                    spSel = emptySet()
-                    prize = null
-                }, Modifier.weight(1f))
-                PrimaryButton("查询是否中奖", !checking, {
-                    if (mainSel.size != game.mainCount || spSel.size != game.specialCount) {
-                        note = "请选满 ${game.mainLabel} ${game.mainCount} 个、${game.specialLabel} ${game.specialCount} 个"
-                        noteBad = true
-                    } else scope.launch {
-                        checking = true
-                        try {
-                            prize = withContext(Dispatchers.IO) {
-                                api.prize(gameId, mainSel.toList(), spSel.toList(), issue, date)
-                            }
-                            note = ""
-                        } catch (e: Exception) {
-                            prize = null
-                            note = (e as? ApiException)?.message ?: e.message ?: "核奖失败"
-                            noteBad = true
-                        } finally {
-                            checking = false
-                        }
-                    }
-                }, Modifier.weight(1f))
-            }
-            prize?.let { p ->
-                Text(p.name, fontWeight = FontWeight.SemiBold, color = if (p.band == "none") Muted else if (p.band == "big") Danger else Primary, fontSize = 18.sp)
-                Text("命中 ${p.match} · ${p.prizeHint}", color = Muted, fontSize = 13.sp)
-                Text("开奖 · 第 ${p.draw.issue} 期 · ${p.draw.date}", color = Muted, fontSize = 12.sp)
-                Balls(p.draw.main, p.draw.special)
-                Text("你的号码", color = Muted, fontSize = 12.sp)
-                Balls(p.betMain, p.betSpecial, p.draw.main.toSet(), p.draw.special.toSet())
-                Text(p.tip, fontSize = 14.sp)
-            }
-        }
-    }
-
-    if (showDate) {
-        DatePickerDialog(
-            onDismissRequest = { showDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    dateState.selectedDateMillis?.let { millis ->
-                        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
-                        fmt.timeZone = TimeZone.getTimeZone("UTC")
-                        date = fmt.format(Date(millis))
-                    }
-                    showDate = false
-                }) { Text("确定") }
             },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text("取消") } },
-        ) { DatePicker(dateState) }
+        )
+        Note(note, noteBad)
     }
 }
 
-private fun toggleLimited(set: Set<Int>, n: Int, limit: Int): Set<Int> {
-    return if (n in set) set - n else if (set.size < limit) set + n else set
+@Composable
+private fun IssueWheel(
+    issues: List<IssuePoint>,
+    anchorIssue: String,
+    resetKey: String,
+    modifier: Modifier = Modifier,
+    onQuery: (IssuePoint) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val fling = rememberSnapFlingBehavior(lazyListState = listState)
+    val selected by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+            info.visibleItemsInfo.minByOrNull { item ->
+                ((item.offset + item.size / 2) - center).absoluteValue
+            }?.index ?: 0
+        }
+    }
+    LaunchedEffect(resetKey, issues.size) {
+        if (issues.isEmpty()) return@LaunchedEffect
+        val anchor = issues.indexOfFirst { it.issue == anchorIssue }.coerceAtLeast(0)
+        listState.scrollToItem(anchor)
+    }
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Card)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                Text("期号", Modifier.weight(1f), color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+                Text("开奖日期", Modifier.weight(1f), color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+            }
+            if (issues.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("暂无期号", color = Muted)
+                }
+            } else {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val itemH = maxHeight / 7
+                    val pad = ((maxHeight - itemH) / 2).coerceAtLeast(0.dp)
+                    val itemPx = with(LocalDensity.current) { itemH.toPx() }
+                    Box(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth()
+                                .height(itemH)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Wheel),
+                        )
+                        LazyColumn(
+                            state = listState,
+                            flingBehavior = fling,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = pad),
+                        ) {
+                            itemsIndexed(issues, key = { _, item -> item.issue }) { index, item ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(itemH)
+                                        .graphicsLayer {
+                                            val live = wheelOffset(listState.layoutInfo, index, selected)
+                                            val liveFocus = wheelFocus(live.absoluteValue)
+                                            val angle = live * 0.34f
+                                            val radius = itemPx * 3.15f
+                                            translationY = sin(angle) * radius - live * itemPx
+                                            rotationX = -Math.toDegrees(angle.toDouble()).toFloat() * 0.55f
+                                            cameraDistance = 18f * density
+                                            alpha = 0.28f + 0.72f * liveFocus
+                                            transformOrigin = TransformOrigin.Center
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        item.issue,
+                                        Modifier
+                                            .weight(1f)
+                                            .graphicsLayer {
+                                                val liveFocus = wheelFocus(wheelOffset(listState.layoutInfo, index, selected).absoluteValue)
+                                                val scale = 0.40f + 0.60f * liveFocus
+                                                scaleX = scale
+                                                scaleY = scale
+                                                transformOrigin = TransformOrigin.Center
+                                            },
+                                        color = Ink,
+                                        fontSize = 26.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        item.date,
+                                        Modifier
+                                            .weight(1f)
+                                            .graphicsLayer {
+                                                val liveFocus = wheelFocus(wheelOffset(listState.layoutInfo, index, selected).absoluteValue)
+                                                val scale = 0.40f + 0.60f * liveFocus
+                                                scaleX = scale
+                                                scaleY = scale
+                                                transformOrigin = TransformOrigin.Center
+                                            },
+                                        color = Ink,
+                                        fontSize = 26.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        PrimaryButton(
+            "查询",
+            issues.isNotEmpty(),
+            {
+                val picked = issues.getOrNull(selected.coerceIn(0, (issues.size - 1).coerceAtLeast(0)))
+                if (picked != null) onQuery(picked)
+            },
+            Modifier.fillMaxWidth(),
+            height = 54.dp,
+            fontSize = 17.sp,
+            container = Fill,
+        )
+    }
+}
+
+private fun wheelOffset(
+    info: LazyListLayoutInfo,
+    index: Int,
+    selected: Int,
+): Float {
+    val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+    val slot = info.visibleItemsInfo.firstOrNull { it.index == index }
+    return if (slot != null && slot.size > 0) {
+        ((slot.offset + slot.size / 2f) - mid) / slot.size
+    } else {
+        (index - selected).toFloat()
+    }
+}
+
+private fun wheelFocus(distance: Float): Float {
+    return (1f - distance / 3f).coerceIn(0f, 1f)
+}
+
+private fun withUpcoming(gameId: String, history: List<IssuePoint>): List<IssuePoint> {
+    val latest = history.firstOrNull() ?: return history
+    val days = if (gameId == "dlt") {
+        setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY)
+    } else {
+        setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY)
+    }
+    val future = mutableListOf<IssuePoint>()
+    var issue = latest.issue
+    var day = runCatching { LocalDate.parse(latest.date) }.getOrNull() ?: return history
+    repeat(10) {
+        day = nextDrawDay(day, days)
+        issue = nextIssue(issue, day)
+        future += IssuePoint(issue, day.toString())
+    }
+    return future.asReversed() + history
+}
+
+private fun nextDrawDay(from: LocalDate, days: Set<DayOfWeek>): LocalDate {
+    var day = from.plusDays(1)
+    while (day.dayOfWeek !in days) day = day.plusDays(1)
+    return day
+}
+
+private fun nextIssue(issue: String, drawDay: LocalDate): String {
+    val year = issue.take(4).toIntOrNull() ?: drawDay.year
+    val seq = issue.drop(4).toIntOrNull() ?: 0
+    val width = (issue.length - 4).coerceAtLeast(3)
+    return if (drawDay.year > year) {
+        "${drawDay.year}${"1".padStart(width, '0')}"
+    } else {
+        "$year${(seq + 1).toString().padStart(width, '0')}"
+    }
 }

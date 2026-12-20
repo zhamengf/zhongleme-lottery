@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sources.storage import DATA_DIR
+import sources.storage as storage
 
-CONFIG_PATH = DATA_DIR / "llm_config.json"
+
+def _config_path() -> Path:
+    return storage.DATA_DIR / "llm_config.json"
 
 # 官方兼容端点预设（均可走 LangChain ChatOpenAI）
 PROVIDERS: dict[str, dict[str, Any]] = {
@@ -34,7 +36,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "models": ["qwen2.5", "llama3.2", "deepseek-r1", "mistral"],
         "default_model": "qwen2.5",
         "need_key": False,
-        "hint": "本机先 ollama serve，并 pull 对应模型；Key 可留空",
+        "hint": "填写运行 Ollama 的地址。手机上填电脑局域网 IP，例如 http://192.168.1.8:11434/v1；Key 可留空",
     },
     "custom": {
         "label": "自定义 OpenAI 兼容",
@@ -53,6 +55,23 @@ DEFAULTS: dict[str, Any] = {
     "model": PROVIDERS["deepseek"]["default_model"],
     "temperature": 0.4,
 }
+
+_RUNTIME: dict[str, Any] | None = None
+_USE_RUNTIME = False
+
+
+def enable_runtime(raw: dict[str, Any] | None = None) -> None:
+    """手机端把配置留在内存，避免明文落盘。网站不调用。"""
+    global _RUNTIME, _USE_RUNTIME
+    _USE_RUNTIME = True
+    cfg = dict(DEFAULTS)
+    if isinstance(raw, dict):
+        for k in DEFAULTS:
+            if k in raw:
+                cfg[k] = raw[k]
+    if cfg.get("provider") not in PROVIDERS:
+        cfg["provider"] = detect_provider(str(cfg.get("base_url") or ""))
+    _RUNTIME = cfg
 
 
 def list_providers() -> list[dict[str, Any]]:
@@ -73,10 +92,20 @@ def list_providers() -> list[dict[str, Any]]:
 
 
 def load_config() -> dict[str, Any]:
+    if _USE_RUNTIME:
+        cfg = dict(DEFAULTS)
+        if isinstance(_RUNTIME, dict):
+            for k in DEFAULTS:
+                if k in _RUNTIME:
+                    cfg[k] = _RUNTIME[k]
+        if cfg.get("provider") not in PROVIDERS:
+            cfg["provider"] = detect_provider(str(cfg.get("base_url") or ""))
+        return cfg
     cfg = dict(DEFAULTS)
-    if CONFIG_PATH.exists():
+    path = _config_path()
+    if path.exists():
         try:
-            with CONFIG_PATH.open("r", encoding="utf-8") as f:
+            with path.open("r", encoding="utf-8") as f:
                 raw = json.load(f)
             if isinstance(raw, dict):
                 for k in DEFAULTS:
@@ -160,8 +189,12 @@ def save_config(payload: dict[str, Any]) -> dict[str, Any]:
     if not cfg["model"]:
         raise ValueError("请填写模型名")
 
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with CONFIG_PATH.open("w", encoding="utf-8") as f:
+    if _USE_RUNTIME:
+        global _RUNTIME
+        _RUNTIME = dict(cfg)
+        return public_config(cfg)
+    storage.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with _config_path().open("w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
     return public_config(cfg)
 
@@ -228,8 +261,67 @@ def build_chat_model(*, temperature: float | None = None, max_tokens: int | None
     return ChatOpenAI(**kwargs), cfg
 
 
+def complete_chat(
+    prompt: str,
+    *,
+    timeout: int = 120,
+    max_tokens: int | None = None,
+    temperature: float | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """OpenAI 兼容 chat/completions。手机端没有 LangChain 时走这里。"""
+    import requests
+
+    cfg = require_config()
+    url = str(cfg["base_url"]).rstrip("/") + "/chat/completions"
+    payload: dict[str, Any] = {
+        "model": cfg["model"],
+        "temperature": float(cfg.get("temperature") or 0.4) if temperature is None else temperature,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
+    try:
+        resp = requests.post(
+            url,
+            json=payload,
+            headers={
+                "Authorization": f"Bearer {cfg['api_key']}",
+                "Content-Type": "application/json",
+            },
+            timeout=timeout,
+        )
+    except requests.RequestException as exc:
+        raise ValueError(f"连接失败：无法连接服务。{exc}") from exc
+    if resp.status_code >= 400:
+        err = resp.text[:300]
+        if resp.status_code == 401:
+            raise ValueError(f"大模型鉴权失败（401）：API Key 无效或与提供商不匹配。 详情：{err}")
+        raise ValueError(f"大模型调用失败 HTTP {resp.status_code}：{err}")
+    try:
+        content = resp.json()["choices"][0]["message"]["content"]
+    except Exception as exc:
+        raise ValueError(f"大模型返回无法解析：{exc}") from exc
+    if isinstance(content, list):
+        content = "".join(
+            (part.get("text") or "") if isinstance(part, dict) else str(part) for part in content
+        )
+    return str(content), cfg
+
+
 def test_connection() -> dict[str, Any]:
     """用当前配置发一条极短请求，验证 Key / URL / 模型是否可用。"""
+    try:
+        import langchain_openai  # noqa: F401
+    except ImportError:
+        text, cfg = complete_chat("回复ok两个字母即可", temperature=0, max_tokens=16, timeout=45)
+        return {
+            "ok": True,
+            "message": "连接成功",
+            "provider": cfg.get("provider"),
+            "base_url": cfg["base_url"],
+            "model": cfg["model"],
+            "sample": text[:80],
+        }
     try:
         llm, cfg = build_chat_model(temperature=0, max_tokens=16, timeout=45)
         msg = llm.invoke("回复ok两个字母即可")

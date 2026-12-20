@@ -1,61 +1,118 @@
 package app.zhongjiangme.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Rule
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Casino
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import android.widget.Toast
+import app.zhongjiangme.data.GamePickPref
+import app.zhongjiangme.data.HeldTicket
+import app.zhongjiangme.data.HistoryBet
+import app.zhongjiangme.data.HistoryStore
 import app.zhongjiangme.data.LotteryApi
+import app.zhongjiangme.data.nextDraw
 import app.zhongjiangme.data.Meta
+import app.zhongjiangme.data.PickStore
 import app.zhongjiangme.data.Ticket
+import app.zhongjiangme.data.ticketFromNumbers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private val MODE_LABEL = mapOf(
-    "free" to "自由随机",
-    "rules" to "分析规则",
-    "ai" to "内置算法",
-    "llm" to "AI选号",
-)
-
 @Composable
-fun PickScreen(api: LotteryApi, gameId: String, modifier: Modifier = Modifier) {
+fun PickScreen(
+    api: LotteryApi,
+    gameId: String,
+    onGame: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    helpOpen: Boolean = false,
+    onHelpClose: () -> Unit = {},
+    onPrefsOpen: (Boolean) -> Unit = {},
+    onShowOpen: (Boolean) -> Unit = {},
+    onManualOpen: (Boolean) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val store = remember { PickStore(context) }
+    val history = remember { HistoryStore(context) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var meta by remember { mutableStateOf(Meta.fallback()) }
+    var prefsOpen by remember { mutableStateOf(false) }
+    var prefsTab by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf("fixed") }
     var count by remember { mutableStateOf("5") }
-    var loops by remember { mutableStateOf("") }
     var mainFixed by remember { mutableStateOf(setOf<Int>()) }
     var mainEx by remember { mutableStateOf(setOf<Int>()) }
     var spFixed by remember { mutableStateOf(setOf<Int>()) }
@@ -73,18 +130,120 @@ fun PickScreen(api: LotteryApi, gameId: String, modifier: Modifier = Modifier) {
     var window by remember { mutableStateOf("100") }
     var avoid by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var noteBad by remember { mutableStateOf(false) }
-    var stat by remember { mutableStateOf("") }
     var tickets by remember { mutableStateOf(listOf<Ticket>()) }
-    var picked by remember { mutableStateOf(listOf<Ticket>()) }
-    var help by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(listOf<HeldTicket>()) }
+    var area by remember { mutableStateOf("pick") }
+    var showOpen by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var askClearAfterBuy by remember { mutableStateOf(false) }
+    var buying by remember { mutableStateOf(false) }
+    var holdMain by remember { mutableStateOf(setOf<Int>()) }
+    var holdSpecial by remember { mutableStateOf(setOf<Int>()) }
+    var holdTimes by remember { mutableStateOf("1") }
+    var holdNote by remember { mutableStateOf("") }
+    var holdHistoryOpen by remember { mutableStateOf(false) }
+    var manualOpen by remember { mutableStateOf(false) }
+    var manualGame by remember { mutableStateOf(gameId) }
+    var manualMain by remember { mutableStateOf(setOf<Int>()) }
+    var manualSpecial by remember { mutableStateOf(setOf<Int>()) }
+    var manualTimes by remember { mutableStateOf("1") }
+    var manualNote by remember { mutableStateOf("") }
+    var manualHistoryOpen by remember { mutableStateOf(false) }
+    var prefReady by remember { mutableStateOf(false) }
+    var lastKind by remember { mutableStateOf("") }
+    var ballEpoch by remember { mutableIntStateOf(0) }
+    var resultHold by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
     val game = meta.game(gameId)
+    val bigLine = if (gameId == "dlt") 18 else 17
 
-    LaunchedEffect(gameId) {
-        mainFixed = emptySet(); mainEx = emptySet(); spFixed = emptySet(); spEx = emptySet()
-        tickets = emptyList(); stat = ""; note = ""
+    fun persist(next: List<HeldTicket>) {
+        picked = next
+        scope.launch(Dispatchers.IO) { store.saveAll(next) }
+    }
+
+    fun snapshotPref() = GamePickPref(
+        count = count,
+        mode = mode,
+        mainFixed = mainFixed,
+        mainEx = mainEx,
+        spFixed = spFixed,
+        spEx = spEx,
+        oddMin = oddMin,
+        oddMax = oddMax,
+        bigMin = bigMin,
+        bigMax = bigMax,
+        sumMin = sumMin,
+        sumMax = sumMax,
+        repMin = repMin,
+        repMax = repMax,
+        consecutive = consecutive,
+        strategy = strategy,
+        window = window,
+        avoid = avoid,
+        holdTimes = holdTimes,
+    )
+
+    fun applyPref(pref: GamePickPref) {
+        count = pref.count
+        mode = pref.mode
+        mainFixed = pref.mainFixed
+        mainEx = pref.mainEx
+        spFixed = pref.spFixed
+        spEx = pref.spEx
+        oddMin = pref.oddMin
+        oddMax = pref.oddMax
+        bigMin = pref.bigMin
+        bigMax = pref.bigMax
+        sumMin = pref.sumMin
+        sumMax = pref.sumMax
+        repMin = pref.repMin
+        repMax = pref.repMax
+        consecutive = pref.consecutive
+        strategy = pref.strategy
+        window = pref.window
+        avoid = pref.avoid
+        holdTimes = pref.holdTimes
+    }
+
+    fun upsert(ticket: Ticket, times: Int = 1, hold: Boolean = false) {
+        val item = HeldTicket(ticket, times.coerceIn(1, 99), hold, gameId)
+        val current = picked.firstOrNull { it.key == item.key }
+        persist(
+            if (current == null) {
+                picked + item
+            } else {
+                picked.map {
+                    if (it.key == item.key) it.copy(times = times.coerceIn(1, 99), hold = it.hold || hold) else it
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        picked = store.loadAll()
         meta = withContext(Dispatchers.IO) { runCatching { api.meta() }.getOrElse { Meta.fallback() } }
+        applyPref(store.loadPref(gameId))
+        prefReady = true
+    }
+    LaunchedEffect(gameId) {
+        if (!prefReady) return@LaunchedEffect
+        applyPref(store.loadPref(gameId))
+        if (tickets.isNotEmpty()) {
+            ballEpoch++
+            kotlinx.coroutines.delay(240)
+        }
+        tickets = emptyList(); lastKind = ""
+        holdMain = emptySet(); holdSpecial = emptySet(); holdNote = ""
+    }
+    LaunchedEffect(
+        prefReady, count, mode, mainFixed, mainEx, spFixed, spEx,
+        oddMin, oddMax, bigMin, bigMax, sumMin, sumMax, repMin, repMax,
+        consecutive, strategy, window, avoid, holdTimes,
+    ) {
+        if (!prefReady) return@LaunchedEffect
+        kotlinx.coroutines.delay(220)
+        withContext(Dispatchers.IO) { store.savePref(gameId, snapshotPref()) }
     }
 
     fun payload(): JSONObject {
@@ -98,7 +257,6 @@ fun PickScreen(api: LotteryApi, gameId: String, modifier: Modifier = Modifier) {
             .put("strategy", strategy)
             .put("window", window)
             .put("avoid_history", avoid)
-        loops.trim().toIntOrNull()?.takeIf { it > 0 }?.let { body.put("loops", it.coerceAtMost(5000)) }
         fun putNum(key: String, raw: String) {
             raw.trim().toIntOrNull()?.let { body.put(key, it) }
         }
@@ -113,162 +271,750 @@ fun PickScreen(api: LotteryApi, gameId: String, modifier: Modifier = Modifier) {
         if (busy.isNotBlank()) return
         scope.launch {
             busy = kind
-            note = ""
+            lastKind = kind
             try {
-                val body = payload()
-                if (kind == "llm") body.remove("loops")
-                val data = withContext(Dispatchers.IO) { api.pick(gameId, kind == "llm", body) }
+                val data = withContext(Dispatchers.IO) { api.pick(gameId, kind == "llm", payload()) }
                 tickets = data.tickets
-                val loopNote = data.loops?.takeIf { it > 0 }?.let { " · 循环 $it 次" }.orEmpty()
-                stat = "${MODE_LABEL[kind]}$loopNote · ${data.generated}/${data.requested} 注"
-                val warns = data.warnings.toMutableList()
-                if (data.summary.isNotBlank()) warns += data.summary
-                note = warns.joinToString("；")
-                noteBad = data.warnings.isNotEmpty()
-            } catch (e: Exception) {
-                tickets = emptyList()
-                stat = ""
-                note = e.message ?: "选号失败"
-                noteBad = true
+                area = "pick"
+            } catch (_: Exception) {
             } finally {
                 busy = ""
             }
         }
     }
 
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(count, { count = it.filter { ch -> ch.isDigit() }.take(3) }, Modifier.weight(1f), singleLine = true, label = { Text("注数") })
-            OutlinedTextField(
-                loops,
-                { loops = it.filter { ch -> ch.isDigit() }.take(4) },
-                Modifier.weight(1f),
-                singleLine = true,
-                label = { Text("循环次数") },
-                placeholder = { Text("不填") },
-            )
-            IconButton(onClick = { help = true }) {
-                Icon(Icons.Filled.HelpOutline, contentDescription = "选号逻辑说明")
-            }
+    fun addHold(main: List<Int>, special: List<Int>, times: Int) {
+        if (main.size != game.mainCount || special.size != game.specialCount) {
+            holdNote = "请选满${game.mainLabel}和${game.specialLabel}"
+            return
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryButton("自由随机", busy.isBlank(), { run("free") }, Modifier.weight(1f))
-            PrimaryButton("分析规则", busy.isBlank(), { run("rules") }, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryButton("内置算法", busy.isBlank(), { run("ai") }, Modifier.weight(1f))
-            PrimaryButton("AI 选号", busy.isBlank(), { run("llm") }, Modifier.weight(1f))
-        }
-        Note(if (busy.isNotBlank()) "正在${MODE_LABEL[busy]}…" else note, noteBad && busy.isBlank())
+        upsert(ticketFromNumbers(main, special, bigLine), times, hold = true)
+        holdMain = emptySet()
+        holdSpecial = emptySet()
+        holdNote = ""
+        area = "picked"
+    }
 
-        Panel {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Segmented(listOf("fixed" to "固定", "excluded" to "排除"), mode) { mode = it }
-                TextButton(onClick = {
-                    mainFixed = emptySet(); mainEx = emptySet(); spFixed = emptySet(); spEx = emptySet()
-                }) { Text("清空") }
-            }
-            ZoneHead(game.mainLabel, mainFixed.size, game.mainCount, mainEx.size)
-            NumberGrid(game.mainMax, if (mode == "fixed") mainFixed else mainEx, if (mode == "fixed") mainEx else mainFixed) { n ->
-                val pair = toggleZone(if (mode == "fixed") mainFixed else mainEx, if (mode == "fixed") mainEx else mainFixed, n, mode == "fixed", game.mainCount)
-                if (mode == "fixed") { mainFixed = pair.first; mainEx = pair.second } else { mainEx = pair.first; mainFixed = pair.second }
-            }
-            ZoneHead(game.specialLabel, spFixed.size, game.specialCount, spEx.size)
-            NumberGrid(game.specialMax, if (mode == "fixed") spFixed else spEx, if (mode == "fixed") spEx else spFixed) { n ->
-                val pair = toggleZone(if (mode == "fixed") spFixed else spEx, if (mode == "fixed") spEx else spFixed, n, mode == "fixed", game.specialCount)
-                if (mode == "fixed") { spFixed = pair.first; spEx = pair.second } else { spEx = pair.first; spFixed = pair.second }
-            }
+    fun addManual(main: List<Int>, special: List<Int>, times: Int) {
+        val spec = meta.game(manualGame)
+        if (main.size != spec.mainCount || special.size != spec.specialCount) {
+            manualNote = "请选满${spec.mainLabel}和${spec.specialLabel}"
+            return
         }
+        val ticket = ticketFromNumbers(main, special, if (manualGame == "dlt") 18 else 17)
+        val item = HeldTicket(ticket, times.coerceIn(1, 99), hold = false, game = manualGame)
+        val current = picked.firstOrNull { it.key == item.key }
+        persist(
+            if (current == null) {
+                picked + item
+            } else {
+                picked.map { if (it.key == item.key) it.copy(times = times.coerceIn(1, 99)) else it }
+            },
+        )
+        manualMain = emptySet()
+        manualSpecial = emptySet()
+        manualNote = ""
+        manualHistoryOpen = false
+        manualOpen = false
+        area = "picked"
+    }
 
-        Panel {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("条件", fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = {
-                    val band = game.balance
-                    oddMin = band.oddMin.toString(); oddMax = band.oddMax.toString()
-                    bigMin = band.bigMin.toString(); bigMax = band.bigMax.toString()
-                    sumMin = band.sumMin.toString(); sumMax = band.sumMax.toString()
-                    repMin = band.repMin.toString(); repMax = band.repMax.toString()
-                }) { Text("均衡区间") }
-            }
-            RangeRow("奇数个数", oddMin, { oddMin = it }, oddMax) { oddMax = it }
-            RangeRow("大号个数", bigMin, { bigMin = it }, bigMax) { bigMax = it }
-            RangeRow("和值", sumMin, { sumMin = it }, sumMax) { sumMax = it }
-            RangeRow("与上期重号", repMin, { repMin = it }, repMax) { repMax = it }
-            Text("连号", color = Muted, fontSize = 12.sp)
-            Segmented(listOf("any" to "不限", "with" to "含连号", "without" to "无连号"), consecutive) { consecutive = it }
-            Text("偏好", color = Muted, fontSize = 12.sp)
-            Segmented(listOf("random" to "随机", "hot" to "热号", "cold" to "冷号", "omission" to "遗漏"), strategy) { strategy = it }
-            Text("偏好窗口", color = Muted, fontSize = 12.sp)
-            ChipRow(meta.windows.map { it.id to it.label }, window) { window = it }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(avoid, { avoid = it })
-                Text("排除历史已开出组合")
-            }
+    BackHandler(enabled = prefsOpen || showOpen || manualOpen) {
+        when {
+            showOpen -> showOpen = false
+            manualOpen -> manualOpen = false
+            prefsTab.isNotBlank() -> prefsTab = ""
+            else -> prefsOpen = false
         }
-
-        Text("免责声明：选号结果仅供娱乐参考，不构成投注建议；彩票开奖具有随机性，请理性购彩、量力而行。", color = Muted, fontSize = 12.sp)
-
-        Panel {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("本次结果", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = {
-                    val keys = picked.map { it.key }.toSet()
-                    val extra = tickets.filter { it.key !in keys }
-                    picked = picked + extra
-                }, enabled = tickets.any { t -> picked.none { it.key == t.key } }) { Text("全部加入") }
-            }
-            if (stat.isNotBlank()) Text(stat, color = Muted, fontSize = 12.sp)
-            if (tickets.isEmpty()) Text("暂无结果", color = Muted)
-            tickets.forEach { t ->
-                val inSel = picked.any { it.key == t.key }
-                TicketBlock(t)
-                TextButton(onClick = { if (!inSel) picked = picked + t.copy() }, enabled = !inSel) {
-                    Text(if (inSel) "已选" else "加入")
-                }
-            }
-        }
-
-        Panel {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("选中区 ${if (picked.isEmpty()) "" else "${picked.size} 注"}", fontWeight = FontWeight.SemiBold)
-                Row {
-                    TextButton(onClick = { picked = emptyList() }, enabled = picked.isNotEmpty()) { Text("清空") }
-                    IconButton(onClick = {
-                        val text = picked.joinToString("\n") { "${it.main.joinToString(" ")} + ${it.special.joinToString(" ")}" }
-                        clipboard.setText(AnnotatedString(text))
-                    }, enabled = picked.isNotEmpty()) {
-                        Icon(Icons.Filled.ContentCopy, contentDescription = "复制")
-                    }
-                }
-            }
-            if (picked.isEmpty()) Text("从本次结果加入", color = Muted)
-            picked.forEach { t ->
-                TicketBlock(t)
-                TextButton(onClick = { picked = picked.filterNot { it.key == t.key } }) { Text("删除") }
-            }
+    }
+    LaunchedEffect(prefsOpen) { onPrefsOpen(prefsOpen) }
+    LaunchedEffect(showOpen) { onShowOpen(showOpen) }
+    LaunchedEffect(manualOpen) { onManualOpen(manualOpen) }
+    DisposableEffect(Unit) {
+        onDispose {
+            onPrefsOpen(false)
+            onShowOpen(false)
+            onManualOpen(false)
         }
     }
 
-    if (help) {
+    if (manualOpen) {
+        val spec = meta.game(manualGame)
+        Column(modifier.fillMaxSize().statusBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { manualOpen = false }) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "返回", tint = Ink)
+                }
+                Text("手动输入", fontWeight = FontWeight.Medium, fontSize = 18.sp)
+            }
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = 16.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GameSwitch(manualGame, onPick = { next ->
+                    manualGame = next
+                    manualMain = emptySet()
+                    manualSpecial = emptySet()
+                    manualNote = ""
+                    manualHistoryOpen = false
+                })
+                Panel {
+                    PrefHead("") {
+                        manualTimes = "1"
+                        manualMain = emptySet()
+                        manualSpecial = emptySet()
+                        manualNote = ""
+                        manualHistoryOpen = false
+                    }
+                    OutlinedTextField(
+                        manualTimes,
+                        { manualTimes = it.filter { ch -> ch.isDigit() }.take(2).ifBlank { "1" } },
+                        Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("倍数") },
+                    )
+                    Text(spec.mainLabel, fontWeight = FontWeight.Medium)
+                    NumberGrid(spec.mainMax, manualMain) { n ->
+                        manualMain = togglePick(manualMain, n, spec.mainCount)
+                    }
+                    Text(spec.specialLabel, fontWeight = FontWeight.Medium)
+                    NumberGrid(spec.specialMax, manualSpecial) { n ->
+                        manualSpecial = togglePick(manualSpecial, n, spec.specialCount)
+                    }
+                    if (manualNote.isNotBlank()) Text(manualNote, color = Danger, fontSize = 13.sp)
+                    PrimaryButton("加入预选", true, {
+                        addManual(manualMain.toList(), manualSpecial.toList(), manualTimes.toIntOrNull() ?: 1)
+                    }, Modifier.fillMaxWidth())
+                    GhostButton("从购买历史选择", true, { manualHistoryOpen = !manualHistoryOpen }, Modifier.fillMaxWidth())
+                    if (manualHistoryOpen) {
+                        val buys = history.purchases().filter { it.game == manualGame }
+                        if (buys.isEmpty()) Text("暂无购买历史", color = Muted)
+                        buys.take(20).forEach { bet ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable {
+                                    addManual(
+                                        bet.main.mapNotNull { it.toIntOrNull() },
+                                        bet.special.mapNotNull { it.toIntOrNull() },
+                                        manualTimes.toIntOrNull() ?: 1,
+                                    )
+                                },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    FitBalls(bet.main, bet.special, maxSize = 26.dp)
+                                    Text("第 ${bet.issue.ifBlank { "—" }} 期", color = Muted, fontSize = 12.sp)
+                                }
+                                Text("添加", color = Primary, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    if (prefsOpen) {
+        val tabs = listOf(
+            "count" to "注数",
+            "hold" to "守号设置",
+            "zone" to "固定与排除",
+            "cond" to "条件设置",
+            "link" to "连号设置",
+            "hot" to "冷热遗漏偏好设置",
+            "avoid" to "排除历史已开组合",
+        )
+        Column(modifier.fillMaxSize().statusBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = {
+                    if (prefsTab.isNotBlank()) prefsTab = "" else prefsOpen = false
+                }) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "返回", tint = Ink)
+                }
+                Text(
+                    if (prefsTab.isBlank()) {
+                        if (gameId == "dlt") "大乐透选号偏好" else "双色球选号偏好"
+                    } else {
+                        tabs.first { it.first == prefsTab }.second
+                    },
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 18.sp,
+                )
+            }
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (prefsTab == "zone" || prefsTab == "hold") 4.dp else 16.dp,
+                    bottom = 16.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (prefsTab.isBlank()) {
+                    tabs.forEach { (id, label) ->
+                        Panel(modifier = Modifier.clickable { prefsTab = id }) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(label, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = Muted)
+                            }
+                        }
+                    }
+                } else when (prefsTab) {
+                    "count" -> Panel {
+                        PrefHead("注数") { count = "5" }
+                        OutlinedTextField(
+                            count.ifBlank { "5" },
+                            { count = it.filter { ch -> ch.isDigit() }.take(3).ifBlank { "5" } },
+                            Modifier.fillMaxWidth(),
+                            singleLine = true,
+                        )
+                    }
+                    "hold" -> Panel {
+                        PrefHead("") {
+                            holdTimes = "1"
+                            holdMain = emptySet()
+                            holdSpecial = emptySet()
+                            holdNote = ""
+                            holdHistoryOpen = false
+                        }
+                        picked.filter { it.hold && it.game == gameId }.forEach { row ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                FitBalls(row.ticket.main, row.ticket.special, Modifier.weight(1f), maxSize = 28.dp)
+                                Text("${row.times}倍", fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp))
+                                IconButton(onClick = { persist(picked.filterNot { it.key == row.key }) }) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "删除", tint = Danger)
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            holdTimes,
+                            { holdTimes = it.filter { ch -> ch.isDigit() }.take(2).ifBlank { "1" } },
+                            Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("倍数") },
+                        )
+                        Text(game.mainLabel, fontWeight = FontWeight.Medium)
+                        NumberGrid(game.mainMax, holdMain) { n ->
+                            holdMain = togglePick(holdMain, n, game.mainCount)
+                        }
+                        Text(game.specialLabel, fontWeight = FontWeight.Medium)
+                        NumberGrid(game.specialMax, holdSpecial) { n ->
+                            holdSpecial = togglePick(holdSpecial, n, game.specialCount)
+                        }
+                        if (holdNote.isNotBlank()) Text(holdNote, color = Danger, fontSize = 13.sp)
+                        PrimaryButton("加入守号", true, {
+                            addHold(holdMain.toList(), holdSpecial.toList(), holdTimes.toIntOrNull() ?: 1)
+                        }, Modifier.fillMaxWidth())
+                        GhostButton("从购买历史选择", true, { holdHistoryOpen = !holdHistoryOpen }, Modifier.fillMaxWidth())
+                        if (holdHistoryOpen) {
+                            val buys = history.purchases().filter { it.game == gameId }
+                            if (buys.isEmpty()) Text("暂无购买历史", color = Muted)
+                            buys.take(20).forEach { bet ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable {
+                                        addHold(
+                                            bet.main.mapNotNull { it.toIntOrNull() },
+                                            bet.special.mapNotNull { it.toIntOrNull() },
+                                            holdTimes.toIntOrNull() ?: 1,
+                                        )
+                                    },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        FitBalls(bet.main, bet.special, maxSize = 26.dp)
+                                        Text("第 ${bet.issue.ifBlank { "—" }} 期", color = Muted, fontSize = 12.sp)
+                                    }
+                                    Text("添加", color = Primary, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                    "zone" -> Panel(padding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)) {
+                        PrefHead("") {
+                            mainFixed = emptySet(); mainEx = emptySet(); spFixed = emptySet(); spEx = emptySet()
+                        }
+                        Segmented(listOf("fixed" to "固定", "excluded" to "排除"), mode, Modifier.fillMaxWidth()) { mode = it }
+                        ZoneHead(game.mainLabel, mainFixed.size, game.mainCount, mainEx.size)
+                        NumberGrid(
+                            game.mainMax,
+                            if (mode == "fixed") mainFixed else mainEx,
+                            if (mode == "fixed") mainEx else mainFixed,
+                            fontSize = 16.sp,
+                        ) { n ->
+                            val pair = toggleZone(if (mode == "fixed") mainFixed else mainEx, if (mode == "fixed") mainEx else mainFixed, n, mode == "fixed", game.mainCount)
+                            if (mode == "fixed") { mainFixed = pair.first; mainEx = pair.second } else { mainEx = pair.first; mainFixed = pair.second }
+                        }
+                        ZoneHead(game.specialLabel, spFixed.size, game.specialCount, spEx.size)
+                        NumberGrid(
+                            game.specialMax,
+                            if (mode == "fixed") spFixed else spEx,
+                            if (mode == "fixed") spEx else spFixed,
+                            fontSize = 16.sp,
+                        ) { n ->
+                            val pair = toggleZone(if (mode == "fixed") spFixed else spEx, if (mode == "fixed") spEx else spFixed, n, mode == "fixed", game.specialCount)
+                            if (mode == "fixed") { spFixed = pair.first; spEx = pair.second } else { spEx = pair.first; spFixed = pair.second }
+                        }
+                    }
+                    "cond" -> Panel {
+                        PrefHead("条件设置") {
+                            oddMin = ""; oddMax = ""
+                            bigMin = ""; bigMax = ""
+                            sumMin = ""; sumMax = ""
+                            repMin = ""; repMax = ""
+                        }
+                        TextButton(
+                            onClick = {
+                                val band = game.balance
+                                oddMin = band.oddMin.toString(); oddMax = band.oddMax.toString()
+                                bigMin = band.bigMin.toString(); bigMax = band.bigMax.toString()
+                                sumMin = band.sumMin.toString(); sumMax = band.sumMax.toString()
+                                repMin = band.repMin.toString(); repMax = band.repMax.toString()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("均衡区间") }
+                        RangeRow("奇数个数", oddMin, { oddMin = it }, oddMax) { oddMax = it }
+                        RangeRow("大号个数", bigMin, { bigMin = it }, bigMax) { bigMax = it }
+                        RangeRow("和值", sumMin, { sumMin = it }, sumMax) { sumMax = it }
+                        RangeRow("与上期重号", repMin, { repMin = it }, repMax) { repMax = it }
+                    }
+                    "link" -> Panel {
+                        PrefHead("连号设置") { consecutive = "any" }
+                        PrefChoices(listOf("any" to "不限", "with" to "含连号", "without" to "无连号"), consecutive) { consecutive = it }
+                    }
+                    "hot" -> Panel {
+                        PrefHead("冷热遗漏偏好设置") {
+                            strategy = "random"
+                            window = "100"
+                        }
+                        PrefChoices(listOf("random" to "随机", "hot" to "热号", "cold" to "冷号", "omission" to "遗漏"), strategy) { strategy = it }
+                        Text("偏好窗口", color = Muted, fontSize = 12.sp)
+                        ChipRow(meta.windows.map { it.id to it.label }, window) { window = it }
+                    }
+                    else -> Panel {
+                        PrefHead("排除历史已开组合") { avoid = false }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(avoid, { avoid = it })
+                            Text("排除历史已开出组合", modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Box(modifier.fillMaxSize()) {
+    Column(
+        Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp).then(if (showOpen) Modifier.blur(28.dp) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Segmented(listOf("pick" to "选号区", "picked" to "预选区"), area, Modifier.fillMaxWidth()) { area = it }
+        if (area == "pick") {
+            GameSwitch(gameId, onPick = { next ->
+                val pref = snapshotPref()
+                scope.launch(Dispatchers.IO) { store.savePref(gameId, pref) }
+                onGame(next)
+            })
+        }
+
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+        if (area == "pick") {
+            Panel {
+                PickMethodGrid(busy = busy, lastKind = lastKind, enabled = busy.isBlank()) { run(it) }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clickable {
+                            prefsTab = ""
+                            prefsOpen = true
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("选号偏好", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "选号偏好", tint = Muted)
+                }
+            }
+            Panel(
+                Modifier
+                    .heightIn(min = resultHold)
+                    .onSizeChanged { size ->
+                        if (tickets.isNotEmpty()) {
+                            resultHold = with(density) { size.height.toDp() }
+                        }
+                    },
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            val keys = picked.map { it.key }.toSet()
+                            persist(picked + tickets.filter { HeldTicket(it, game = gameId).key !in keys }.map { HeldTicket(it, game = gameId) })
+                        },
+                        enabled = tickets.any { t -> picked.none { it.key == HeldTicket(t, game = gameId).key } },
+                    ) { Text("全部预选") }
+                }
+                if (tickets.isEmpty()) Text("暂无结果", color = Muted)
+                tickets.forEach { t ->
+                    val inSel = picked.any { it.key == HeldTicket(t, game = gameId).key }
+                    TicketPickRow(t, inSel, ballEpoch) {
+                        val key = HeldTicket(t, game = gameId).key
+                        persist(if (inSel) picked.filterNot { it.key == key } else picked + HeldTicket(t, game = gameId))
+                    }
+                }
+            }
+            Text("免责声明：选号结果仅供娱乐参考，不构成投注建议；彩票开奖具有随机性，请理性购彩、量力而行。", color = Muted, fontSize = 12.sp)
+        } else {
+            val pickCount = picked.size
+            val noteCount = picked.sumOf { it.times }
+            val extraCount = picked.count { it.game == "dlt" && it.extra }
+            val amount = picked.sumOf { row ->
+                val unit = if (row.game == "dlt" && row.extra) 3 else 2
+                row.times * unit
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                PickStat("预选个数", "$pickCount")
+                PickStat("注数", "$noteCount")
+                PickStat("追加数", "$extraCount")
+                PickStat("总金额", "${amount}元")
+            }
+            Panel(padding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { confirmClear = true }, enabled = picked.isNotEmpty()) {
+                        Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("清空")
+                    }
+                    TextButton(onClick = { showOpen = true }, enabled = picked.isNotEmpty()) {
+                        Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("展示")
+                    }
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(
+                                AnnotatedString(
+                                    picked.joinToString("\n") {
+                                        val name = if (it.game == "dlt") "大乐透" else "双色球"
+                                        "$name  ${it.ticket.main.joinToString(" ")} + ${it.ticket.special.joinToString(" ")}  ${it.times}倍${if (it.game == "dlt" && it.extra) " 追加" else ""}"
+                                    },
+                                ),
+                            )
+                        },
+                        enabled = picked.isNotEmpty(),
+                    ) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("复制")
+                    }
+                    TextButton(onClick = {
+                        manualGame = gameId
+                        manualMain = emptySet()
+                        manualSpecial = emptySet()
+                        manualTimes = "1"
+                        manualNote = ""
+                        manualHistoryOpen = false
+                        manualOpen = true
+                    }) {
+                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("手动输入")
+                    }
+                }
+                if (picked.isEmpty()) Text("暂无预选", color = Muted)
+                listOf("ssq" to "双色球", "dlt" to "大乐透").forEach { (id, name) ->
+                    val rows = picked.filter { it.game == id }
+                    if (rows.isNotEmpty()) {
+                        Text(name, fontWeight = FontWeight.Medium, color = Primary, fontSize = 13.sp)
+                        rows.forEach { row ->
+                            HeldRow(
+                                row = row,
+                                onTimes = { times -> persist(picked.map { if (it.key == row.key) it.copy(times = times) else it }) },
+                                onExtra = { extra -> persist(picked.map { if (it.key == row.key) it.copy(extra = extra) else it }) },
+                                onDelete = { persist(picked.filterNot { it.key == row.key }) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+    if (showOpen) {
+        val pickCount = picked.size
+        val noteCount = picked.sumOf { it.times }
+        val extraCount = picked.count { it.game == "dlt" && it.extra }
+        val amount = picked.sumOf { row ->
+            val unit = if (row.game == "dlt" && row.extra) 3 else 2
+            row.times * unit
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(if (LocalPalette.current.dark) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.38f))
+                .clickable(enabled = true, onClick = {})
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(top = 4.dp, bottom = 12.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier.fillMaxWidth(0.88f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    PickStat("预选个数", "$pickCount")
+                    PickStat("注数", "$noteCount")
+                    PickStat("追加数", "$extraCount")
+                    PickStat("总金额", "${amount}元")
+                }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Card)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = { showOpen = false }) {
+                        Icon(Icons.Filled.Close, contentDescription = "关闭", tint = Ink)
+                    }
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    listOf("ssq" to "双色球", "dlt" to "大乐透").forEach { (id, name) ->
+                        val rows = picked.filter { it.game == id }
+                        if (rows.isNotEmpty()) {
+                            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                            rows.forEach { row ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    FitBalls(row.ticket.main, row.ticket.special, Modifier.weight(1f), maxSize = 44.dp)
+                                    Text(
+                                        showTimes(row),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.width(84.dp).padding(start = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                PrimaryButton(
+                    "已购买",
+                    !buying && picked.isNotEmpty(),
+                    {
+                        if (buying) return@PrimaryButton
+                        scope.launch {
+                            buying = true
+                            try {
+                                val latest = withContext(Dispatchers.IO) {
+                                    mapOf(
+                                        "ssq" to runCatching { api.latest("ssq") }.getOrNull(),
+                                        "dlt" to runCatching { api.latest("dlt") }.getOrNull(),
+                                    )
+                                }
+                                val now = System.currentTimeMillis()
+                                val items = picked.mapIndexed { index, row ->
+                                    val draw = latest[row.game]
+                                    val next = nextDraw(row.game, draw?.latestIssue.orEmpty(), draw?.latestDate.orEmpty())
+                                    HistoryBet(
+                                        id = "$now-$index",
+                                        time = now,
+                                        game = row.game,
+                                        gameName = if (row.game == "dlt") "大乐透" else "双色球",
+                                        issue = next?.issue.orEmpty(),
+                                        date = next?.date.orEmpty(),
+                                        main = row.ticket.main,
+                                        special = row.ticket.special,
+                                        prizeName = "",
+                                        match = "",
+                                        prizeHint = "",
+                                        band = "",
+                                        extra = row.game == "dlt" && row.extra,
+                                    )
+                                }
+                                withContext(Dispatchers.IO) { history.add(items) }
+                                showOpen = false
+                                askClearAfterBuy = true
+                            } catch (e: Exception) {
+                                Toast.makeText(context, e.message ?: "写入失败", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                buying = false
+                            }
+                        }
+                    },
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    height = 48.dp,
+                )
+            }
+            }
+        }
+    }
+    }
+
+    if (helpOpen) {
         AlertDialog(
-            onDismissRequest = { help = false },
-            confirmButton = { TextButton(onClick = { help = false }) { Text("知道了") } },
+            onDismissRequest = onHelpClose,
+            confirmButton = { DialogAction("知道了", onClick = onHelpClose) },
             title = { Text("选号逻辑") },
             text = {
                 Text(
                     "自由随机选号：按固定/排除与条件偏好加权随机；偏好为随机时即纯随机。\n\n" +
                         "分析规则选号：在偏好之上套用分析口径，收紧未填的奇偶、大小、和值、重号，并过滤空区与空路。\n\n" +
                         "内置算法选号：双色球用形态热号与多信号融合，大乐透用遗漏回归与形态热号。置信度不是中奖概率。\n\n" +
-                        "AI 选号：需先在运维里配置大模型。系统携带分析数据生成推荐，仅供娱乐。\n\n" +
-                        "循环次数：留空则前三种方式仍直接出号。填写后按该次数反复选号，每个号单独计出现次数，从高到低分成所填注数。AI 选号不使用循环次数。\n\n" +
+                        "AI 选号：需先在系统设置里配置大模型。系统携带分析数据生成推荐，仅供娱乐。\n\n" +
                         "均衡区间：把奇数、大号、和值、重号收成大约覆盖八成组合的范围。填进去之后仍要自己点选号。",
                 )
             },
         )
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            confirmButton = {
+                DialogAction("清空") {
+                    persist(emptyList())
+                    confirmClear = false
+                }
+            },
+            dismissButton = { DialogAction("取消") { confirmClear = false } },
+            title = { Text("清空预选区") },
+        )
+    }
+    if (askClearAfterBuy) {
+        AlertDialog(
+            onDismissRequest = { askClearAfterBuy = false },
+            confirmButton = {
+                DialogAction("清空") {
+                    persist(emptyList())
+                    askClearAfterBuy = false
+                }
+            },
+            dismissButton = { DialogAction("取消") { askClearAfterBuy = false } },
+            title = { Text("已加入购买历史") },
+            text = { Text("是否清空预选区") },
+        )
+    }
+}
+
+@Composable
+private fun PickMethodGrid(
+    busy: String,
+    lastKind: String,
+    enabled: Boolean,
+    onPick: (String) -> Unit,
+) {
+    val items = listOf(
+        Triple("free", "自由随机", Icons.Outlined.Casino),
+        Triple("rules", "分析规则", Icons.AutoMirrored.Outlined.Rule),
+        Triple("ai", "内置算法", Icons.Outlined.Memory),
+        Triple("llm", "AI选号", Icons.Outlined.AutoAwesome),
+    )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (id, label, icon) ->
+                    PickMethodTile(
+                        label = label,
+                        icon = icon,
+                        active = busy == id || (busy.isBlank() && lastKind == id),
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onPick(id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickMethodTile(
+    label: String,
+    icon: ImageVector,
+    active: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) Active else Soft)
+            .border(1.dp, if (active) Primary else Hairline, RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = if (active) Primary else Ink, modifier = Modifier.size(20.dp))
+        Text(
+            label,
+            color = if (active) Primary else Ink,
+            fontSize = 14.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PrefHead(title: String, onReset: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        if (title.isNotBlank()) {
+            Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        } else {
+            Box(Modifier.weight(1f))
+        }
+        TextButton(onClick = onReset) { Text("重置") }
+    }
+}
+
+@Composable
+private fun PrefChoices(options: List<Pair<String, String>>, value: String, onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (id, label) ->
+            val on = id == value
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (on) Active else Card)
+                    .border(1.dp, if (on) Primary else Hairline, RoundedCornerShape(12.dp))
+                    .clickable { onPick(id) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(label, color = if (on) Primary else Ink, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium)
+            }
+        }
     }
 }
 
@@ -287,22 +1033,151 @@ private fun ZoneHead(label: String, fixed: Int, need: Int, excluded: Int) {
 @Composable
 private fun RangeRow(label: String, min: String, onMin: (String) -> Unit, max: String, onMax: (String) -> Unit) {
     Text(label, color = Muted, fontSize = 12.sp)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(min, onMin, Modifier.weight(1f), singleLine = true, placeholder = { Text("不限") })
         OutlinedTextField(max, onMax, Modifier.weight(1f), singleLine = true, placeholder = { Text("不限") })
     }
 }
 
 @Composable
-private fun TicketBlock(t: Ticket) {
-    Balls(t.main, t.special)
-    val extra = buildList {
-        add("和 ${t.sum} · 奇 ${t.odd} · 大 ${t.big}")
-        if (t.algoName.isNotBlank()) add(t.algoName)
-        if (t.confidence != null) add("%.1f".format(t.confidence))
-        if (t.reason.isNotBlank()) add(t.reason)
+private fun TicketPickRow(t: Ticket, selected: Boolean, refreshKey: Int, onToggle: () -> Unit) {
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(refreshKey, t.key) {
+        pulse.snapTo(0.82f)
+        pulse.animateTo(1f, tween(240))
     }
-    Text(extra.joinToString(" · "), color = Muted, fontSize = 12.sp)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FitBalls(
+                t.main,
+                t.special,
+                Modifier.weight(1f).graphicsLayer {
+                    val s = pulse.value
+                    scaleX = s
+                    scaleY = s
+                    alpha = (0.35f + 0.65f * ((s - 0.82f) / 0.18f)).coerceIn(0.35f, 1f)
+                },
+                maxSize = 34.dp,
+            )
+            CheckMark(selected, onToggle)
+        }
+        val extra = buildList {
+            add("和 ${t.sum} · 奇 ${t.odd} · 大 ${t.big}")
+            if (t.algoName.isNotBlank()) add(t.algoName)
+            if (t.confidence != null) add("%.1f".format(t.confidence))
+            if (t.reason.isNotBlank()) add(t.reason)
+        }
+        Text(extra.joinToString(" · "), color = Muted, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+private fun showTimes(row: HeldTicket): String {
+    return if (row.game == "dlt" && row.extra) "1.5 x ${row.times}倍" else "1x${row.times}倍"
+}
+
+@Composable
+private fun PickStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text(label, color = Muted, fontSize = 12.sp)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeldRow(row: HeldTicket, onTimes: (Int) -> Unit, onExtra: (Boolean) -> Unit, onDelete: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StretchBalls(row.ticket.main, row.ticket.special)
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (row.hold) {
+                Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) {
+                    Text("守号", color = Primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            TimesBox(row.times, onTimes)
+            if (row.game == "dlt") {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (row.extra) Active else Card)
+                        .border(1.dp, if (row.extra) Primary else Hairline, RoundedCornerShape(10.dp))
+                        .clickable { onExtra(!row.extra) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = if (row.extra) Primary else Muted, modifier = Modifier.size(16.dp))
+                    Text("追加", color = if (row.extra) Primary else Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onDelete)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(Icons.Outlined.Delete, contentDescription = null, tint = Danger, modifier = Modifier.size(16.dp))
+                Text("删除", color = Danger, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimesBox(times: Int, onTimes: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            onClick = { onTimes((times - 1).coerceAtLeast(1)) },
+            enabled = times > 1,
+            modifier = Modifier.height(36.dp),
+        ) {
+            Text("−", fontSize = 18.sp)
+        }
+        Text("${times}倍", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        TextButton(
+            onClick = { onTimes((times + 1).coerceAtMost(99)) },
+            enabled = times < 99,
+            modifier = Modifier.height(36.dp),
+        ) {
+            Text("+", fontSize = 18.sp)
+        }
+    }
+}
+
+@Composable
+private fun CheckMark(selected: Boolean, onToggle: () -> Unit) {
+    Box(
+        Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(if (selected) Active else Card)
+            .border(1.2.dp, if (selected) Primary else Hairline, CircleShape)
+            .clickable(onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Filled.Check,
+            contentDescription = if (selected) "取消预选" else "预选",
+            tint = if (selected) Primary else Muted,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+private fun togglePick(active: Set<Int>, n: Int, limit: Int): Set<Int> {
+    if (n in active) return active - n
+    if (active.size >= limit) return active
+    return active + n
 }
 
 private fun toggleZone(active: Set<Int>, other: Set<Int>, n: Int, limiting: Boolean, limit: Int): Pair<Set<Int>, Set<Int>> {

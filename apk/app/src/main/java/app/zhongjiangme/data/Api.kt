@@ -1,23 +1,9 @@
 package app.zhongjiangme.data
 
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
-class LotteryApi(rawBase: String) {
-    val base: String = rawBase.trim().trimEnd('/')
-
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
-
-    private val jsonType = "application/json; charset=utf-8".toMediaType()
+class LotteryApi {
 
     fun meta(): Meta {
         val o = call("GET", "/api/meta")
@@ -54,6 +40,11 @@ class LotteryApi(rawBase: String) {
     }
 
     fun latest(game: String) = parseQuery(call("GET", "/api/query/$game"))
+
+    fun issues(game: String): List<IssuePoint> {
+        val o = call("GET", "/api/query/$game/index")
+        return o.optJSONArray("items").objects().map { IssuePoint(it.str("issue"), it.str("date")) }
+    }
 
     fun query(game: String, issue: String, date: String): QueryResult {
         val body = JSONObject()
@@ -251,26 +242,20 @@ class LotteryApi(rawBase: String) {
     )
 
     private fun call(method: String, path: String, body: JSONObject? = null): JSONObject {
-        if (base.isBlank()) throw ApiException("请先填写服务地址")
-        val builder = Request.Builder().url(base + path)
-        when (method) {
-            "GET" -> builder.get()
-            "DELETE" -> builder.delete()
-            else -> builder.method(method, (body ?: JSONObject()).toString().toRequestBody(jsonType))
-        }
-        val response = try {
-            http.newCall(builder.build()).execute()
+        val text = try {
+            LocalEngine.dispatch(method, path, body?.toString())
         } catch (e: Exception) {
-            throw ApiException("连不上服务，请检查地址和同一局域网")
+            throw ApiException(e.message ?: "本地计算失败")
         }
-        val text = response.body?.string().orEmpty()
-        val obj = try {
-            if (text.isBlank()) JSONObject() else JSONObject(text)
+        val wrap = try {
+            JSONObject(text)
         } catch (_: Exception) {
-            throw ApiException("服务返回异常")
+            throw ApiException("本地计算返回异常")
         }
-        if (!response.isSuccessful) {
-            throw ApiException(obj.str("error").ifBlank { obj.str("message").ifBlank { "请求失败 ${response.code}" } })
+        val obj = wrap.optJSONObject("body") ?: JSONObject()
+        val code = wrap.optInt("code", 500)
+        if (code >= 400) {
+            throw ApiException(obj.str("error").ifBlank { obj.str("message").ifBlank { "请求失败 $code" } })
         }
         if (obj.has("error") && obj.str("error").isNotBlank() && !obj.optBoolean("ok", true)) {
             throw ApiException(obj.str("error"))

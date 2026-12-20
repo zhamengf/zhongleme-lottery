@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sources.storage import DATA_DIR, csv_path, load_rows
+import sources.storage as storage
+from sources.storage import csv_path, load_rows
 
 from .engine import run_module
 from .modules_catalog import MODULE_MAP, WINDOW_MAP
@@ -23,8 +24,12 @@ def _fresh_explain(module: str) -> dict:
         "caveat": catalog.get("caveat", ""),
     }
 
-ANALYSIS_DIR = DATA_DIR / "analysis"
-MODULE_CACHE_DIR = ANALYSIS_DIR / "modules"
+def _analysis_dir() -> Path:
+    return storage.DATA_DIR / "analysis"
+
+
+def _module_cache_dir() -> Path:
+    return _analysis_dir() / "modules"
 
 
 def _csv_mtime(game: str) -> float:
@@ -33,21 +38,22 @@ def _csv_mtime(game: str) -> float:
 
 
 def cache_file(game: str, module: str, window: str) -> Path:
-    return MODULE_CACHE_DIR / game / f"{module}__{window}.json"
+    return _module_cache_dir() / game / f"{module}__{window}.json"
 
 
 def invalidate(game: str | None = None) -> None:
-    MODULE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    module_dir = _module_cache_dir()
+    module_dir.mkdir(parents=True, exist_ok=True)
     games = [game] if game else ["ssq", "dlt"]
     for g in games:
-        d = MODULE_CACHE_DIR / g
+        d = module_dir / g
         if not d.exists():
             continue
         for p in d.glob("*.json"):
             p.unlink()
     # legacy whole-file caches
     for g in games:
-        legacy = ANALYSIS_DIR / f"{g}.json"
+        legacy = _analysis_dir() / f"{g}.json"
         if legacy.exists():
             legacy.unlink()
 

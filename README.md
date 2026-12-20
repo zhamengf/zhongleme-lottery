@@ -38,7 +38,7 @@ apk/              Android 客户端（Kotlin + Jetpack Compose）
 start.sh          从仓库根目录转去 lottery 启动
 ```
 
-网页由 Flask 渲染。安卓端不嵌网页，通过下面的 JSON 接口访问同一服务。服务默认监听 `0.0.0.0:5000`。
+网页由 Flask 渲染。安卓端不打开这个网站，安装包里带同一套计算和随包的开奖 CSV，数据写在手机本地。官网更新和 AI 选号由手机直接联网。网站仍可单独运行，默认监听 `0.0.0.0:5000`。
 
 ### 技术栈
 
@@ -100,7 +100,7 @@ Mac 上若已有可用的 `.venv`，在仓库根目录执行 `./start.sh`。这�
 
 内网不能在线 `pip install` 时，使用 `lottery/offline` 里已备好的 Python 3.11 安装包和 whl。步骤、PyCharm 解释器路径和工作目录见 [lottery/docs/启动说明.md](lottery/docs/启动说明.md)。
 
-安卓工程用 Android Studio 打开 `apk/`。手机与服务在同一局域网，客户端里填写 `http://电脑局域网IP:5000`。
+安卓工程用 Android Studio 打开 `apk/`，直接运行或打包，不必先启动网站。官网更新需要手机能访问福彩、体彩接口。AI 选号在 App 的运维页配置大模型；若用电脑上的 Ollama，地址填电脑的局域网 IP，不要填 `127.0.0.1`。
 
 可选环境变量：`HOST`（默认 `0.0.0.0`）、`PORT`（默认 `5000`）、`FLASK_DEBUG`（`1` 开启调试，内网建议保持 `0`）。
 

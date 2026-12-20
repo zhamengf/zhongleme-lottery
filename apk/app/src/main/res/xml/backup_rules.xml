@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="file" path="lottery-history.json" />
+    <include domain="file" path="lottery-picks.json" />
+    <include domain="file" path="llm.enc" />
+    <include domain="file" path="vault.bin" />
+    <include domain="sharedpref" path="lottery.xml" />
+</full-backup-content>
