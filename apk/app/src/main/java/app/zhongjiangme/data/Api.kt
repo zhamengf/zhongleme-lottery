@@ -133,8 +133,8 @@ class LotteryApi {
         )
     }
 
-    fun rows(game: String, q: String, page: Int): OpsPage {
-        val o = call("GET", "/api/ops/$game/rows?q=${java.net.URLEncoder.encode(q, "UTF-8")}&page=$page&size=20")
+    fun rows(game: String, q: String, page: Int, size: Int = 20): OpsPage {
+        val o = call("GET", "/api/ops/$game/rows?q=${java.net.URLEncoder.encode(q, "UTF-8")}&page=$page&size=$size")
         return OpsPage(
             total = o.optInt("total"),
             page = o.optInt("page"),

@@ -29,11 +29,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
@@ -60,7 +60,6 @@ import app.zhongjiangme.data.HistorySettle
 import app.zhongjiangme.data.HistoryStore
 import app.zhongjiangme.data.LocalEngine
 import app.zhongjiangme.data.LotteryApi
-import app.zhongjiangme.ui.Accent
 import app.zhongjiangme.ui.AnalysisScreen
 import app.zhongjiangme.ui.Canvas
 import app.zhongjiangme.ui.Chrome
@@ -73,7 +72,11 @@ import app.zhongjiangme.ui.Muted
 import app.zhongjiangme.ui.PickScreen
 import app.zhongjiangme.ui.QueryScreen
 import app.zhongjiangme.ui.ScanScreen
-import app.zhongjiangme.ui.TopBar
+import app.zhongjiangme.ui.PageBar
+import app.zhongjiangme.ui.MountainHeader
+import app.zhongjiangme.ui.Primary
+import app.zhongjiangme.data.OpsPage
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -176,18 +179,30 @@ private fun LotteryApp(paletteId: String, onPalette: (String) -> Unit) {
     var pickPrefs by remember { mutableStateOf(false) }
     var pickShow by remember { mutableStateOf(false) }
     var pickManual by remember { mutableStateOf(false) }
+    var historyRequested by remember { mutableStateOf(false) }
+    var randomRequested by remember { mutableStateOf(false) }
+    var savedRequested by remember { mutableStateOf(false) }
+    var trendRequested by remember { mutableStateOf(false) }
+    var recent by remember(gameId) { mutableStateOf<OpsPage?>(null) }
+    var loadError by remember(gameId) { mutableStateOf("") }
     val api = remember { LotteryApi() }
     val pager = rememberPagerState(pageCount = { 4 })
     val scope = rememberCoroutineScope()
     val tabs = listOf(
         TabSpec("查询", Icons.Outlined.Search, Icons.Filled.Search),
-        TabSpec("选号", Icons.Outlined.Edit, Icons.Filled.Edit),
+        TabSpec("选号", Icons.Outlined.Casino, Icons.Filled.Casino),
         TabSpec("分析", Icons.Outlined.BarChart, Icons.Filled.BarChart),
         TabSpec("我的", Icons.Outlined.Person, Icons.Filled.Person),
     )
     val onGame: (String) -> Unit = {
         gameId = it
         prefs.game = it
+    }
+
+    LaunchedEffect(gameId, dataEpoch) {
+        loadError = ""
+        val result = withContext(Dispatchers.IO) { runCatching { api.rows(gameId, "", 1, 100) } }
+        result.onSuccess { recent = it }.onFailure { loadError = it.message ?: "加载失败" }
     }
 
     LaunchedEffect(Unit) {
@@ -199,16 +214,18 @@ private fun LotteryApp(paletteId: String, onPalette: (String) -> Unit) {
         dataEpoch++
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(Canvas)) {
+        if (!pickManual && !pickPrefs && !pickShow) MountainHeader()
         Scaffold(
-            containerColor = Canvas,
+            containerColor = Color.Transparent,
+            contentColor = Ink,
             topBar = {
                 if (!((pickPrefs || pickShow || pickManual) && pager.currentPage == 1)) {
                     when (pager.currentPage) {
-                        0 -> TopBar(onScan = { scanning = true })
-                        1 -> app.zhongjiangme.ui.PageBar("选号", onHelp = { pickHelp = true })
-                        2 -> app.zhongjiangme.ui.PageBar("分析")
-                        else -> app.zhongjiangme.ui.PageBar("我的")
+                        0 -> PageBar("中了么", onScan = { scanning = true })
+                        1 -> PageBar("选号", onHelp = { pickHelp = true })
+                        2 -> PageBar("分析")
+                        else -> PageBar("我的")
                     }
                 }
             },
@@ -232,7 +249,7 @@ private fun LotteryApp(paletteId: String, onPalette: (String) -> Unit) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                                .padding(horizontal = 4.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -246,16 +263,16 @@ private fun LotteryApp(paletteId: String, onPalette: (String) -> Unit) {
                                             indication = null,
                                         ) { scope.launch { pager.animateScrollToPage(index) } },
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
                                     Icon(
                                         if (selected) tab.filled else tab.outlined,
                                         contentDescription = tab.label,
-                                        tint = if (selected) Accent else Muted,
+                                        tint = if (selected) Primary else Muted,
                                     )
                                     Text(
                                         tab.label,
-                                        color = if (selected) Accent else Muted,
+                                        color = if (selected) Primary else Muted,
                                         fontSize = 12.sp,
                                     )
                                 }
@@ -274,20 +291,52 @@ private fun LotteryApp(paletteId: String, onPalette: (String) -> Unit) {
                     .fillMaxSize(),
             ) { page ->
                 when (page) {
-                    0 -> QueryScreen(api, gameId, onGame, dataEpoch, Modifier.fillMaxSize())
+                    0 -> QueryScreen(
+                        api, gameId, onGame, recent, loadError,
+                        onRetry = { dataEpoch++ },
+                        historyRequested = historyRequested,
+                        onHistoryHandled = { historyRequested = false },
+                        onRandom = {
+                            randomRequested = true
+                            scope.launch { pager.animateScrollToPage(1) }
+                        },
+                        onTrend = {
+                            trendRequested = true
+                            scope.launch { pager.scrollToPage(2) }
+                        },
+                    )
                     1 -> PickScreen(
                         api,
                         gameId,
                         onGame,
                         Modifier.fillMaxSize(),
+                        randomRequested = randomRequested,
+                        savedRequested = savedRequested,
+                        onRequestHandled = { randomRequested = false; savedRequested = false },
                         helpOpen = pickHelp,
                         onHelpClose = { pickHelp = false },
                         onPrefsOpen = { pickPrefs = it },
                         onShowOpen = { pickShow = it },
                         onManualOpen = { pickManual = it },
                     )
-                    2 -> AnalysisScreen(api, gameId, Modifier.fillMaxSize(), onLockPager = { lockPager = it })
-                    else -> MineScreen(api, dataEpoch, paletteId, onPalette, Modifier.fillMaxSize())
+                    2 -> AnalysisScreen(
+                        api, gameId, onGame, recent?.items.orEmpty(),
+                        trendRequested = trendRequested,
+                        onTrendHandled = { trendRequested = false },
+                        onLockPager = { lockPager = it },
+                    )
+                    else -> MineScreen(
+                        api, dataEpoch, paletteId, onPalette,
+                        onBrowse = { game ->
+                            onGame(game)
+                            historyRequested = true
+                            scope.launch { pager.scrollToPage(0) }
+                        },
+                        onSaved = {
+                            savedRequested = true
+                            scope.launch { pager.scrollToPage(1) }
+                        },
+                    )
                 }
             }
         }

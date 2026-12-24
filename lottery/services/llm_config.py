@@ -154,6 +154,7 @@ def _normalize_base_url(url: str, provider: str | None = None) -> str:
 
 def save_config(payload: dict[str, Any]) -> dict[str, Any]:
     cfg = load_config()
+    previous_endpoint = (cfg["provider"], _normalize_base_url(cfg.get("base_url") or "", cfg["provider"]))
 
     if "provider" in payload and payload.get("provider") in PROVIDERS:
         cfg["provider"] = payload["provider"]
@@ -166,10 +167,6 @@ def save_config(payload: dict[str, Any]) -> dict[str, Any]:
 
     if "base_url" in payload and str(payload.get("base_url") or "").strip():
         cfg["base_url"] = str(payload.get("base_url") or "").strip()
-    if "api_key" in payload:
-        key = _clean_key(str(payload.get("api_key") or ""))
-        if key and "*" not in key and not set(key) <= {"*"}:
-            cfg["api_key"] = key
     if "model" in payload and str(payload.get("model") or "").strip():
         cfg["model"] = str(payload.get("model") or "").strip()
     if "temperature" in payload and payload.get("temperature") not in (None, ""):
@@ -183,7 +180,14 @@ def save_config(payload: dict[str, Any]) -> dict[str, Any]:
         cfg["provider"] = detect_provider(cfg.get("base_url") or "")
 
     cfg["base_url"] = _normalize_base_url(cfg.get("base_url") or "", cfg["provider"])
-    cfg["api_key"] = _clean_key(cfg.get("api_key") or "")
+    # 留空只复用同一提供商、同一接口的密钥。
+    key = _clean_key(str(payload.get("api_key") or ""))
+    if key and "*" not in key:
+        cfg["api_key"] = key
+    elif (cfg["provider"], cfg["base_url"]) != previous_endpoint:
+        if PROVIDERS[cfg["provider"]]["need_key"]:
+            raise ValueError("更换提供商或接口地址后，请填写对应的 API Key")
+        cfg["api_key"] = ""
     if not cfg["base_url"]:
         raise ValueError("请填写 Base URL")
     if not cfg["model"]:
@@ -226,6 +230,8 @@ def require_config() -> dict[str, Any]:
     cfg["provider"] = provider
     cfg["base_url"] = _normalize_base_url(cfg.get("base_url") or "", provider)
     cfg["api_key"] = _clean_key(cfg.get("api_key") or "")
+    if cfg.get("temperature") in (None, ""):
+        cfg["temperature"] = DEFAULTS["temperature"]
 
     if not cfg.get("base_url"):
         raise ValueError("未配置 Base URL，请先在运维页填写大模型信息")
@@ -253,7 +259,7 @@ def build_chat_model(*, temperature: float | None = None, max_tokens: int | None
         "api_key": cfg["api_key"],
         "base_url": cfg["base_url"],
         "model": cfg["model"],
-        "temperature": float(cfg.get("temperature") or 0.4) if temperature is None else temperature,
+        "temperature": float(cfg["temperature"]) if temperature is None else temperature,
         "timeout": timeout,
     }
     if max_tokens is not None:
@@ -275,7 +281,7 @@ def complete_chat(
     url = str(cfg["base_url"]).rstrip("/") + "/chat/completions"
     payload: dict[str, Any] = {
         "model": cfg["model"],
-        "temperature": float(cfg.get("temperature") or 0.4) if temperature is None else temperature,
+        "temperature": float(cfg["temperature"]) if temperature is None else temperature,
         "messages": [{"role": "user", "content": prompt}],
     }
     if max_tokens is not None:
