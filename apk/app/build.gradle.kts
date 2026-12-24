@@ -1,4 +1,5 @@
 import org.gradle.api.tasks.Copy
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -50,9 +51,20 @@ android.applicationVariants.configureEach {
     }
 }
 
+val localProperties = Properties().apply {
+    val propertiesFile = rootProject.file("local.properties")
+    if (propertiesFile.isFile) {
+        propertiesFile.inputStream().use { load(it) }
+    }
+}
+
 chaquopy {
     defaultConfig {
         version = "3.11"
+        // Allow Android Studio to use a local interpreter even when it is not on PATH.
+        localProperties.getProperty("chaquopy.buildPython")?.takeIf { it.isNotBlank() }?.let {
+            buildPython(rootProject.file(it).absolutePath)
+        }
         pip {
             install("numpy==1.26.2")
             install("requests")
