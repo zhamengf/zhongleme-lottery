@@ -13,14 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +30,11 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.rememberUpdatedState
+import app.zhongjiangme.data.LlmConfig
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Casino
@@ -64,10 +66,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -97,6 +97,9 @@ fun PickScreen(
     gameId: String,
     onGame: (String) -> Unit,
     modifier: Modifier = Modifier,
+    randomRequested: Boolean = false,
+    savedRequested: Boolean = false,
+    onRequestHandled: () -> Unit = {},
     helpOpen: Boolean = false,
     onHelpClose: () -> Unit = {},
     onPrefsOpen: (Boolean) -> Unit = {},
@@ -130,7 +133,7 @@ fun PickScreen(
     var window by remember { mutableStateOf("100") }
     var avoid by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
-    var tickets by remember { mutableStateOf(listOf<Ticket>()) }
+    var tickets by remember(gameId) { mutableStateOf(listOf<Ticket>()) }
     var picked by remember { mutableStateOf(listOf<HeldTicket>()) }
     var area by remember { mutableStateOf("pick") }
     var showOpen by remember { mutableStateOf(false) }
@@ -149,11 +152,17 @@ fun PickScreen(
     var manualTimes by remember { mutableStateOf("1") }
     var manualNote by remember { mutableStateOf("") }
     var manualHistoryOpen by remember { mutableStateOf(false) }
-    var prefReady by remember { mutableStateOf(false) }
-    var lastKind by remember { mutableStateOf("") }
+    var prefReady by remember(gameId) { mutableStateOf(false) }
+    var lastKind by remember(gameId) { mutableStateOf("free") }
+    var notice by remember(gameId) { mutableStateOf("") }
+    var failed by remember(gameId) { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+    var model by remember { mutableStateOf<LlmConfig?>(null) }
+    val currentGame by rememberUpdatedState(gameId)
+    val resultScroll = rememberScrollState()
     var ballEpoch by remember { mutableIntStateOf(0) }
-    var resultHold by remember { mutableStateOf(0.dp) }
-    val density = LocalDensity.current
+    var filter by remember(gameId) { mutableStateOf("prefs") }
+    LaunchedEffect(area) { resultScroll.scrollTo(0) }
     val game = meta.game(gameId)
     val bigLine = if (gameId == "dlt") 18 else 17
 
@@ -223,27 +232,22 @@ fun PickScreen(
     LaunchedEffect(Unit) {
         picked = store.loadAll()
         meta = withContext(Dispatchers.IO) { runCatching { api.meta() }.getOrElse { Meta.fallback() } }
-        applyPref(store.loadPref(gameId))
-        prefReady = true
     }
     LaunchedEffect(gameId) {
-        if (!prefReady) return@LaunchedEffect
         applyPref(store.loadPref(gameId))
-        if (tickets.isNotEmpty()) {
-            ballEpoch++
-            kotlinx.coroutines.delay(240)
-        }
-        tickets = emptyList(); lastKind = ""
+        prefReady = true
+        tickets = emptyList()
         holdMain = emptySet(); holdSpecial = emptySet(); holdNote = ""
     }
     LaunchedEffect(
-        prefReady, count, mode, mainFixed, mainEx, spFixed, spEx,
+        gameId, prefReady, count, mode, mainFixed, mainEx, spFixed, spEx,
         oddMin, oddMax, bigMin, bigMax, sumMin, sumMax, repMin, repMax,
         consecutive, strategy, window, avoid, holdTimes,
     ) {
         if (!prefReady) return@LaunchedEffect
         kotlinx.coroutines.delay(220)
-        withContext(Dispatchers.IO) { store.savePref(gameId, snapshotPref()) }
+        val pref = snapshotPref()
+        withContext(Dispatchers.IO) { store.savePref(gameId, pref) }
     }
 
     fun payload(): JSONObject {
@@ -268,20 +272,55 @@ fun PickScreen(
     }
 
     fun run(kind: String) {
-        if (busy.isNotBlank()) return
+        if (busy.isNotBlank() || !prefReady) return
+        val request = payload().put("mode", if (kind == "llm") "free" else kind)
+        val limit = if (kind == "llm") 20 else 100
+        request.put("count", request.getInt("count").coerceIn(1, limit))
+        if (kind == "free") {
+            when (filter) {
+                "balanced" -> request.put("odd_min", game.mainCount / 2).put("odd_max", (game.mainCount + 1) / 2)
+                "separate" -> request.put("consecutive", "without")
+            }
+        }
+        busy = kind
+        lastKind = kind
+        failed = false
+        notice = ""
         scope.launch {
-            busy = kind
-            lastKind = kind
             try {
-                val data = withContext(Dispatchers.IO) { api.pick(gameId, kind == "llm", payload()) }
+                val data = withContext(Dispatchers.IO) { api.pick(gameId, kind == "llm", request) }
+                if (currentGame != gameId) return@launch
                 tickets = data.tickets
+                ballEpoch++
+                notice = (data.warnings + data.summary).filter { it.isNotBlank() }.joinToString("\n")
                 area = "pick"
-            } catch (_: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (currentGame == gameId) {
+                    failed = true
+                    notice = e.message ?: "选号失败，请重试"
+                }
             } finally {
                 busy = ""
             }
         }
     }
+
+    LaunchedEffect(randomRequested, savedRequested, prefReady, busy) {
+        if (!prefReady || busy.isNotBlank()) return@LaunchedEffect
+        if (savedRequested || randomRequested) {
+            area = if (savedRequested) "picked" else "pick"
+            if (randomRequested) run("free")
+            onRequestHandled()
+        }
+    }
+    LaunchedEffect(lastKind, settings) {
+        if (lastKind == "llm" && !settings) {
+            model = withContext(Dispatchers.IO) { runCatching { api.llm() }.getOrNull() }
+        }
+    }
+    if (settings) ModelSettings(api) { settings = false }
 
     fun addHold(main: List<Int>, special: List<Int>, times: Int) {
         if (main.size != game.mainCount || special.size != game.specialCount) {
@@ -319,12 +358,13 @@ fun PickScreen(
         area = "picked"
     }
 
-    BackHandler(enabled = prefsOpen || showOpen || manualOpen) {
+    BackHandler(enabled = prefsOpen || showOpen || manualOpen || area == "picked") {
         when {
             showOpen -> showOpen = false
             manualOpen -> manualOpen = false
             prefsTab.isNotBlank() -> prefsTab = ""
-            else -> prefsOpen = false
+            prefsOpen -> prefsOpen = false
+            else -> area = "pick"
         }
     }
     LaunchedEffect(prefsOpen) { onPrefsOpen(prefsOpen) }
@@ -382,11 +422,11 @@ fun PickScreen(
                         label = { Text("倍数") },
                     )
                     Text(spec.mainLabel, fontWeight = FontWeight.Medium)
-                    NumberGrid(spec.mainMax, manualMain) { n ->
+                    NumberGrid(spec.mainMax, manualMain, tint = RedBall) { n ->
                         manualMain = togglePick(manualMain, n, spec.mainCount)
                     }
                     Text(spec.specialLabel, fontWeight = FontWeight.Medium)
-                    NumberGrid(spec.specialMax, manualSpecial) { n ->
+                    NumberGrid(spec.specialMax, manualSpecial, tint = BlueBall) { n ->
                         manualSpecial = togglePick(manualSpecial, n, spec.specialCount)
                     }
                     if (manualNote.isNotBlank()) Text(manualNote, color = Danger, fontSize = 13.sp)
@@ -623,51 +663,95 @@ fun PickScreen(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp).then(if (showOpen) Modifier.blur(28.dp) else Modifier),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Segmented(listOf("pick" to "选号区", "picked" to "预选区"), area, Modifier.fillMaxWidth()) { area = it }
         if (area == "pick") {
             GameSwitch(gameId, onPick = { next ->
-                val pref = snapshotPref()
-                scope.launch(Dispatchers.IO) { store.savePref(gameId, pref) }
-                onGame(next)
+                if (busy.isBlank() && prefReady) {
+                    val pref = snapshotPref()
+                    scope.launch(Dispatchers.IO) { store.savePref(gameId, pref) }
+                    onGame(next)
+                }
             })
         }
-
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(resultScroll),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
         if (area == "pick") {
+            val enabled = busy.isBlank() && prefReady
+            val limit = if (lastKind == "llm") 20 else 100
+            val amount = (count.toIntOrNull() ?: 5).coerceIn(1, limit)
             Panel {
-                PickMethodGrid(busy = busy, lastKind = lastKind, enabled = busy.isBlank()) { run(it) }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clickable {
-                            prefsTab = ""
-                            prefsOpen = true
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("选号偏好", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium, fontSize = 15.sp)
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "选号偏好", tint = Muted)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("选号方式", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    TextButton(enabled = enabled, onClick = {
+                        manualGame = gameId
+                        manualOpen = true
+                    }) { Text("手动输入") }
+                    TextButton(onClick = { area = "picked" }) { Text("预选区 ${picked.size}") }
                 }
-            }
-            Panel(
-                Modifier
-                    .heightIn(min = resultHold)
-                    .onSizeChanged { size ->
-                        if (tickets.isNotEmpty()) {
-                            resultHold = with(density) { size.height.toDp() }
+                PickMethodGrid(busy = busy, lastKind = lastKind, enabled = enabled) { kind ->
+                    if (kind != lastKind) {
+                        tickets = emptyList()
+                        notice = ""
+                        lastKind = kind
+                    }
+                }
+                if (lastKind == "free") {
+                    Segmented(
+                        listOf("prefs" to "按偏好", "balanced" to "奇偶均衡", "separate" to "排除连号"),
+                        filter, Modifier.fillMaxWidth(),
+                    ) {
+                        if (enabled) filter = it
+                    }
+                }
+                if (lastKind == "llm") {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Active)
+                            .clickable(enabled = enabled) { settings = true }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, null, tint = Primary)
+                        Column(Modifier.weight(1f)) {
+                            val cfg = model
+                            val label = cfg?.providers?.firstOrNull { it.id == cfg.provider }?.label
+                            Text("AI 设置 · ${label ?: "大模型"}", color = Primary, fontWeight = FontWeight.SemiBold)
+                            Text(if (cfg?.configured == true) "${cfg.model} · 温度 ${cfg.temperature}" else "点击配置模型",
+                                color = Muted, fontSize = 12.sp)
                         }
-                    },
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "AI 设置", tint = Primary)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("生成注数", fontSize = 14.sp)
+                    IconButton(onClick = { count = (amount - 1).toString() }, enabled = enabled && amount > 1) {
+                        Text("−", fontSize = 19.sp)
+                    }
+                    Text("$amount 注", fontSize = 14.sp)
+                    IconButton(onClick = { count = (amount + 1).toString() }, enabled = enabled && amount < limit) {
+                        Text("+", fontSize = 19.sp)
+                    }
+                    TextButton(modifier = Modifier.weight(1f), enabled = enabled, onClick = {
+                        prefsTab = ""
+                        prefsOpen = true
+                    }) { Text("选号偏好", fontSize = 13.sp) }
+                }
+                val action = when {
+                    busy.isNotBlank() -> "选号中…"
+                    lastKind == "llm" && model?.configured != true -> "配置 AI 模型"
+                    lastKind == "llm" -> "生成 AI 号码"
+                    tickets.isEmpty() -> "生成号码"
+                    else -> "换一组"
+                }
+                PrimaryButton(action, enabled, {
+                    if (lastKind == "llm" && model?.configured != true) settings = true
+                    else run(lastKind)
+                }, Modifier.fillMaxWidth())
+                Note(notice, failed)
+            }
+            Panel {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("选号结果", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     TextButton(
                         onClick = {
                             val keys = picked.map { it.key }.toSet()
@@ -687,6 +771,10 @@ fun PickScreen(
             }
             Text("免责声明：选号结果仅供娱乐参考，不构成投注建议；彩票开奖具有随机性，请理性购彩、量力而行。", color = Muted, fontSize = 12.sp)
         } else {
+            TextButton(onClick = { area = "pick" }) {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, null)
+                Text("返回选号")
+            }
             val pickCount = picked.size
             val noteCount = picked.sumOf { it.times }
             val extraCount = picked.count { it.game == "dlt" && it.extra }
@@ -889,7 +977,7 @@ fun PickScreen(
                     "自由随机选号：按固定/排除与条件偏好加权随机；偏好为随机时即纯随机。\n\n" +
                         "分析规则选号：在偏好之上套用分析口径，收紧未填的奇偶、大小、和值、重号，并过滤空区与空路。\n\n" +
                         "内置算法选号：双色球用形态热号与多信号融合，大乐透用遗漏回归与形态热号。置信度不是中奖概率。\n\n" +
-                        "AI 选号：需先在系统设置里配置大模型。系统携带分析数据生成推荐，仅供娱乐。\n\n" +
+                        "AI 选号需要先在「AI 设置」中配置模型。生成时，应用会将分析摘要和选号条件发给所选服务商。\n\n" +
                         "均衡区间：把奇数、大号、和值、重号收成大约覆盖八成组合的范围。填进去之后仍要自己点选号。",
                 )
             },
@@ -935,7 +1023,7 @@ private fun PickMethodGrid(
         Triple("free", "自由随机", Icons.Outlined.Casino),
         Triple("rules", "分析规则", Icons.AutoMirrored.Outlined.Rule),
         Triple("ai", "内置算法", Icons.Outlined.Memory),
-        Triple("llm", "AI选号", Icons.Outlined.AutoAwesome),
+        Triple("llm", "AI 选号", Icons.Outlined.AutoAwesome),
     )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.chunked(2).forEach { row ->
@@ -1051,7 +1139,7 @@ private fun TicketPickRow(t: Ticket, selected: Boolean, refreshKey: Int, onToggl
             FitBalls(
                 t.main,
                 t.special,
-                Modifier.weight(1f).graphicsLayer {
+                Modifier.weight(1f).padding(end = 8.dp).graphicsLayer {
                     val s = pulse.value
                     scaleX = s
                     scaleY = s
@@ -1067,7 +1155,8 @@ private fun TicketPickRow(t: Ticket, selected: Boolean, refreshKey: Int, onToggl
             if (t.confidence != null) add("%.1f".format(t.confidence))
             if (t.reason.isNotBlank()) add(t.reason)
         }
-        Text(extra.joinToString(" · "), color = Muted, fontSize = 12.sp, maxLines = 1)
+        Text(extra.joinToString(" · "), color = Muted, fontSize = 12.sp)
+        HorizontalDivider(color = Hairline)
     }
 }
 
@@ -1166,7 +1255,7 @@ private fun CheckMark(selected: Boolean, onToggle: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Filled.Check,
+            if (selected) Icons.Filled.Star else Icons.Outlined.StarBorder,
             contentDescription = if (selected) "取消预选" else "预选",
             tint = if (selected) Primary else Muted,
             modifier = Modifier.size(18.dp),
@@ -1174,7 +1263,7 @@ private fun CheckMark(selected: Boolean, onToggle: () -> Unit) {
     }
 }
 
-private fun togglePick(active: Set<Int>, n: Int, limit: Int): Set<Int> {
+internal fun togglePick(active: Set<Int>, n: Int, limit: Int): Set<Int> {
     if (n in active) return active - n
     if (active.size >= limit) return active
     return active + n

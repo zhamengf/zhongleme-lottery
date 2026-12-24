@@ -1,70 +1,61 @@
 package app.zhongjiangme.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -73,209 +64,116 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
+import app.zhongjiangme.R
 
 @Composable
-fun TopBar(onScan: () -> Unit) {
-    PageBar("中了么", onScan)
+fun MountainHeader() {
+    val bg = Canvas
+    Box(Modifier.fillMaxWidth().height(224.dp)) {
+        Image(
+            painterResource(R.drawable.pine_mountains), contentDescription = null,
+            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+            alignment = Alignment.CenterEnd, alpha = if (LocalPalette.current.dark) 0.26f else 1f,
+        )
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+            listOf(bg.copy(alpha = .76f), bg.copy(alpha = .65f), Color.Transparent),
+        )))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color.Transparent, .55f to Color.Transparent, 1f to bg,
+        )))
+    }
 }
 
 @Composable
 fun PageBar(title: String, onScan: (() -> Unit)? = null, onHelp: (() -> Unit)? = null) {
-    var menu by remember { mutableStateOf(false) }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(Chrome)
-            .statusBarsPadding(),
+    val brand = onScan != null
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().height(62.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .padding(horizontal = 8.dp),
-        ) {
-            Text(
-                title,
-                modifier = Modifier.align(Alignment.Center),
-                color = Ink,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 20.sp,
-            )
-            if (onHelp != null) {
-                IconButton(
-                    onClick = onHelp,
-                    modifier = Modifier.align(Alignment.CenterEnd).size(36.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .size(24.dp)
-                            .border(1.2.dp, Ink, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("?", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-            if (onScan != null) {
-                Box(Modifier.align(Alignment.CenterEnd)) {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
-                        Box(
-                            Modifier
-                                .size(24.dp)
-                                .border(1.2.dp, Ink, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = "更多", modifier = Modifier.size(14.dp), tint = Ink)
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = menu,
-                        onDismissRequest = { menu = false },
-                        containerColor = Color(0xFF3A3A3A),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("扫一扫", color = Color.White) },
-                            leadingIcon = {
-                                Icon(Icons.Filled.QrCodeScanner, contentDescription = null, tint = Color.White)
-                            },
-                            colors = MenuDefaults.itemColors(
-                                textColor = Color.White,
-                                leadingIconColor = Color.White,
-                            ),
-                            onClick = {
-                                menu = false
-                                onScan()
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(ChromeLine))
-    }
-}
-
-@Composable
-fun GameSwitch(
-    value: String,
-    modifier: Modifier = Modifier,
-    onPick: (String) -> Unit,
-) {
-    val options = listOf("ssq" to "双色球", "dlt" to "大乐透")
-    val density = LocalDensity.current
-    var innerWidth by remember { mutableStateOf(0.dp) }
-    val slide = remember { Animatable(if (value == "dlt") 1f else 0f) }
-    LaunchedEffect(value) {
-        slide.animateTo(
-            if (value == "dlt") 1f else 0f,
-            spring(dampingRatio = 0.78f, stiffness = 420f),
+        Text(
+            title, color = lerp(Primary, Ink, .48f), fontWeight = FontWeight.ExtraBold,
+            fontSize = if (brand) 33.sp else 27.sp,
+            fontFamily = if (brand) FontFamily.Serif else FontFamily.Default,
+            fontStyle = if (brand) FontStyle.Italic else FontStyle.Normal,
         )
-    }
-    val ink = Ink
-    val onFill = OnFill
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Card)
-            .border(1.dp, Hairline, RoundedCornerShape(12.dp))
-            .padding(4.dp)
-            .onSizeChanged { innerWidth = with(density) { it.width.toDp() } },
-    ) {
-        val slot = innerWidth / 2
-        if (innerWidth > 0.dp) {
-            Box(
-                Modifier
-                    .zIndex(0f)
-                    .width(slot)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        translationX = with(density) { slot.toPx() } * slide.value
-                    }
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Fill),
-            )
+        if (brand) {
+            Spacer(Modifier.width(7.dp))
+            Text("吉", Modifier.rotate(7f).background(Color(0xFFEB5C43), RoundedCornerShape(4.dp))
+                .padding(horizontal = 3.dp), color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
         }
-        Row(
-            Modifier
-                .fillMaxSize()
-                .zIndex(1f)
-                .graphicsLayer { },
-        ) {
-            options.forEach { (id, label) ->
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onPick(id) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        GameGlyph(id, slide, dlt = id == "dlt")
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                label,
-                                color = ink,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.graphicsLayer {
-                                    val onAmount = if (id == "dlt") slide.value else 1f - slide.value
-                                    alpha = 1f - onAmount
-                                },
-                            )
-                            Text(
-                                label,
-                                color = onFill,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.graphicsLayer {
-                                    val onAmount = if (id == "dlt") slide.value else 1f - slide.value
-                                    alpha = onAmount
-                                },
-                            )
-                        }
-                    }
-                }
+        Spacer(Modifier.weight(1f))
+        val action = onScan ?: onHelp
+        if (action != null) {
+            Row(
+                Modifier.clip(CircleShape).background(Card.copy(alpha = .87f)).clickable(onClick = action)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (brand) Icons.Filled.QrCodeScanner else Icons.AutoMirrored.Outlined.HelpOutline,
+                    null, Modifier.size(20.dp), tint = Ink)
+                Text(if (brand) "扫一扫" else "说明", fontSize = 14.sp, color = Ink)
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GameGlyph(gameId: String, slide: Animatable<Float, *>, dlt: Boolean) {
-    val redBall = RedBall
-    val blueBall = BlueBall
-    Canvas(
-        Modifier
-            .size(24.dp)
-            .zIndex(2f)
-            .graphicsLayer {
-                val onAmount = if (dlt) slide.value else 1f - slide.value
-                val s = 1f + 0.2f * onAmount
-                scaleX = s
-                scaleY = s
-            },
+fun LotterySheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Card, contentColor = Ink,
     ) {
-        val d = size.minDimension
-        if (gameId == "dlt") {
-            drawDltMark()
-        } else {
-            drawCircle(redBall, d * 0.30f, Offset(d * 0.36f, d * 0.50f))
-            drawCircle(blueBall, d * 0.30f, Offset(d * 0.64f, d * 0.50f))
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 18.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "关闭", tint = Muted) }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+fun GameSwitch(value: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+        listOf("ssq" to "双色球", "dlt" to "大乐透").forEach { (id, label) ->
+            val selected = id == value
+            Column(
+                Modifier.selectable(selected, onClick = { if (!selected) onPick(id) }),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(Modifier.height(43.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val red = RedBall
+                    val blue = BlueBall
+                    Canvas(Modifier.size(24.dp)) {
+                        if (id == "dlt") drawDltMark() else {
+                            val d = size.minDimension
+                            drawCircle(red, d * .32f, Offset(d * .34f, d * .5f))
+                            drawCircle(blue.copy(alpha = .88f), d * .32f, Offset(d * .66f, d * .5f))
+                        }
+                    }
+                    Text(label, fontSize = if (selected) 20.sp else 17.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) lerp(Primary, Ink, .4f) else Ink.copy(alpha = .76f))
+                }
+                Box(Modifier.size(28.dp, 4.dp).background(if (selected) Primary else Color.Transparent, CircleShape))
+            }
         }
     }
 }
@@ -340,9 +238,9 @@ fun Panel(
 ) {
     OutlinedCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = Card),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Hairline),
+        border = androidx.compose.foundation.BorderStroke(0.dp, Color.Transparent),
     ) {
         Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
@@ -376,11 +274,11 @@ fun FitBalls(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val n = (main.size + special.size).coerceAtLeast(1)
-        val sep = if (main.isNotEmpty() && special.isNotEmpty()) 1 else 0
-        val rowGaps = (n + sep - 1).coerceAtLeast(0)
-        val units = n + rowGaps * 0.18f + sep * 0.12f
-        val size = (maxWidth / units).coerceIn(minSize, maxSize)
-        Balls(main, special, size = size)
+        val size = (maxWidth / (n * 1.16f)).coerceIn(minSize, maxSize)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            main.forEach { Ball(it, RedBall, false, size) }
+            special.forEach { Ball(it, BlueBall, false, size) }
+        }
     }
 }
 
@@ -389,7 +287,7 @@ fun StretchBalls(main: List<String>, special: List<String>) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val count = (main.size + special.size).coerceAtLeast(1)
         val gap = 6.dp
-        val size = ((maxWidth - gap * (count - 1)) / count).coerceIn(36.dp, 72.dp)
+        val size = ((maxWidth - gap * (count - 1)) / count).coerceIn(20.dp, 48.dp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             main.forEach { Ball3D(it, RedBall, size) }
             special.forEach { Ball3D(it, BlueBall, size) }
@@ -401,11 +299,11 @@ fun StretchBalls(main: List<String>, special: List<String>) {
 private fun Ball3D(text: String, color: Color, size: Dp) {
     val label = text.toIntOrNull()?.let { "%02d".format(it) } ?: text
     val light = Color(
-        red = color.red + (1f - color.red) * 0.16f,
-        green = color.green + (1f - color.green) * 0.16f,
-        blue = color.blue + (1f - color.blue) * 0.16f,
+        red = color.red + (1f - color.red) * 0.32f,
+        green = color.green + (1f - color.green) * 0.32f,
+        blue = color.blue + (1f - color.blue) * 0.32f,
     )
-    val dark = Color(color.red * 0.78f, color.green * 0.78f, color.blue * 0.78f)
+    val dark = Color(color.red * 0.9f, color.green * 0.9f, color.blue * 0.9f)
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = this.size.minDimension / 2f
@@ -419,16 +317,16 @@ private fun Ball3D(text: String, color: Color, size: Dp) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(light, color, dark),
-                    center = Offset(cx - r * 0.22f, cy - r * 0.26f),
+                    center = Offset(cx - r * 0.22f, cy - r * 0.76f),
                     radius = r * 1.25f,
                 ),
-                radius = r * 0.92f,
+                radius = r * 0.99f,
                 center = Offset(cx, cy - r * 0.02f),
             )
         }
         Text(
             label,
-            color = OnPrimary,
+            color = Card,
             fontSize = (size.value * 0.46f).sp,
             fontWeight = FontWeight.Bold,
         )
@@ -443,13 +341,13 @@ fun Ball(text: String, color: Color, hit: Boolean, size: Dp = 32.dp) {
             .then(if (hit) Modifier.border(3.dp, Warning, CircleShape) else Modifier)
             .padding(if (hit) 3.dp else 0.dp)
             .clip(CircleShape)
-            .background(color),
+            .background(if (hit) color else lerp(Card, color, if (LocalPalette.current.dark) .22f else .11f)),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text.toIntOrNull()?.let { "%02d".format(it) } ?: text,
-            color = OnPrimary,
-            fontSize = (size.value * 0.38f).sp,
+            color = if (hit) Card else color,
+            fontSize = (size.value * 0.46f).sp,
             fontWeight = FontWeight.SemiBold,
         )
     }
@@ -462,12 +360,13 @@ fun NumberGrid(
     selected: Set<Int>,
     excluded: Set<Int> = emptySet(),
     fontSize: androidx.compose.ui.unit.TextUnit = 13.sp,
+    tint: Color? = null,
     onToggle: (Int) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = 8.dp
-        val cols = ((maxWidth + gap) / (44.dp + gap)).toInt().coerceAtLeast(1)
-        val ball = ((maxWidth - gap * (cols - 1)) / cols).coerceIn(32.dp, 44.dp)
+        val gap = 6.dp
+        val cols = 7
+        val ball = ((maxWidth - gap * (cols - 1)) / cols).coerceIn(22.dp, 44.dp)
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(gap),
@@ -477,13 +376,15 @@ fun NumberGrid(
                 val on = n in selected
                 val off = n in excluded
                 val bg = when {
-                    on -> Fill
+                    on -> tint ?: Fill
                     off -> Soft
+                    tint != null -> lerp(Card, tint, .12f)
                     else -> Card
                 }
                 val fg = when {
-                    on -> OnFill
+                    on -> if (tint == null) OnFill else Card
                     off -> Muted
+                    tint != null -> tint
                     else -> Ink
                 }
                 Box(
@@ -491,7 +392,7 @@ fun NumberGrid(
                         .size(ball)
                         .clip(CircleShape)
                         .background(bg)
-                        .border(1.dp, if (on) Primary else Hairline, CircleShape)
+                        .border(1.dp, if (tint != null) Color.Transparent else if (on) Primary else Hairline, CircleShape)
                         .clickable { onToggle(n) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -525,14 +426,14 @@ fun PrimaryButton(
     height: Dp = 44.dp,
     fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
     compact: Boolean = false,
-    container: Color = Fill,
+    container: Color = Primary,
 ) {
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(height),
         shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = OnFill),
+        colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = Card),
         contentPadding = if (compact) {
             androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
         } else {
@@ -610,7 +511,7 @@ fun MiniBars(
                                 .width(barW)
                                 .height((plot.value * (v / max).toFloat()).dp.coerceAtLeast(2.dp))
                                 .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                .background(Cta),
+                                .background(Brush.verticalGradient(listOf(Primary, Cta))),
                         )
                     }
                 }

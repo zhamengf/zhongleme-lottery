@@ -14,16 +14,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val LightCanvas = Color(0xFFF3F3F3)
-private val LightChrome = Color(0xFFEAEAEB)
+private val LightCanvas = Color(0xFFF3F7F5)
+private val LightChrome = Color(0xFFFFFFFF)
 private val LightCard = Color(0xFFFFFFFF)
-private val LightInk = Color(0xFF0F0D0C)
-private val LightMuted = Color(0xFF838280)
+private val LightInk = Color(0xFF172D29)
+private val LightMuted = Color(0xFF687C76)
 private val LightOnPrimary = Color(0xFFFDFDFD)
 private val LightOnFill = Color(0xFF2A2724)
-private val LightHairline = Color(0xFFE6E6E6)
-private val LightChromeLine = Color(0xFFE2E2E3)
-private val LightSoft = Color(0xFFF0F0F2)
+private val LightHairline = Color(0xFFE5EDEA)
+private val LightChromeLine = Color(0xFFE4EBE8)
+private val LightSoft = Color(0xFFF3F7F5)
 private val LightWheel = Color(0xFFFFE8CC)
 private val LightWheelEdge = Color(0xFFB7B6B3)
 private val LightMiss = Color(0xFFB0B0AE)
@@ -60,21 +60,21 @@ data class Palette(
 val PinePalette = Palette(
     id = "pine",
     label = "青松",
-    primary = Color(0xFF4F9A7C),
-    fill = Color(0xFFB7E4D0),
+    primary = Color(0xFF118464),
+    fill = Color(0xFFB9E7D6),
     cta = Color(0xFF9ED4BE),
-    active = Color(0xFFE5F6EE),
-    danger = Color(0xFFE08A86),
-    redBall = Color(0xFFE08A88),
-    blueBall = Color(0xFF7BA3C9),
+    active = Color(0xFFE2F5ED),
+    danger = Color(0xFFC14441),
+    redBall = Color(0xFFED514B),
+    blueBall = Color(0xFF397FE4),
     accent = Color(0xFF8FCBB0),
     warning = Color(0xFFE8C07A),
     lines = listOf(
-        Color(0xFF4F9A7C),
+        Color(0xFF118464),
         Color(0xFF8FCBB0),
-        Color(0xFFB7E4D0),
+        Color(0xFFB9E7D6),
         Color(0xFFE8C07A),
-        Color(0xFFE08A88),
+        Color(0xFFED514B),
         Color(0xFF8A8680),
     ),
 )
@@ -86,9 +86,9 @@ val SkyPalette = Palette(
     fill = Color(0xFFB9D9F2),
     cta = Color(0xFFA3CBEA),
     active = Color(0xFFE7F2FB),
-    danger = Color(0xFFE08A86),
-    redBall = Color(0xFFE08A88),
-    blueBall = Color(0xFF7BA3C9),
+    danger = Color(0xFFC14441),
+    redBall = Color(0xFFED514B),
+    blueBall = Color(0xFF397FE4),
     accent = Color(0xFF8FBFDF),
     warning = Color(0xFFE8C07A),
     lines = listOf(
@@ -96,7 +96,7 @@ val SkyPalette = Palette(
         Color(0xFF8FBFDF),
         Color(0xFFB9D9F2),
         Color(0xFFE8C07A),
-        Color(0xFFE08A88),
+        Color(0xFFED514B),
         Color(0xFF8A8680),
     ),
 )
@@ -108,9 +108,9 @@ val AmberPalette = Palette(
     fill = Color(0xFFF6C9A8),
     cta = Color(0xFFF0B890),
     active = Color(0xFFFBEADF),
-    danger = Color(0xFFE08A86),
-    redBall = Color(0xFFE08A88),
-    blueBall = Color(0xFF7BA3C9),
+    danger = Color(0xFFC14441),
+    redBall = Color(0xFFED514B),
+    blueBall = Color(0xFF397FE4),
     accent = Color(0xFFE8B48A),
     warning = Color(0xFFE8C07A),
     lines = listOf(
@@ -118,7 +118,7 @@ val AmberPalette = Palette(
         Color(0xFFE8B48A),
         Color(0xFFF6C9A8),
         Color(0xFFE8C07A),
-        Color(0xFFE08A88),
+        Color(0xFFED514B),
         Color(0xFF8A8680),
     ),
 )
@@ -130,9 +130,9 @@ val PeachPalette = Palette(
     fill = Color(0xFFF4C2D0),
     cta = Color(0xFFEEAFC2),
     active = Color(0xFFFBE8EE),
-    danger = Color(0xFFE08A86),
-    redBall = Color(0xFFE08A88),
-    blueBall = Color(0xFF7BA3C9),
+    danger = Color(0xFFC14441),
+    redBall = Color(0xFFED514B),
+    blueBall = Color(0xFF397FE4),
     accent = Color(0xFFE8A8BA),
     warning = Color(0xFFE8C07A),
     lines = listOf(
@@ -140,7 +140,7 @@ val PeachPalette = Palette(
         Color(0xFFE8A8BA),
         Color(0xFFF4C2D0),
         Color(0xFFE8C07A),
-        Color(0xFFE08A88),
+        Color(0xFFED514B),
         Color(0xFF8A8680),
     ),
 )
@@ -152,9 +152,9 @@ val WisteriaPalette = Palette(
     fill = Color(0xFFD4C4EA),
     cta = Color(0xFFC4B2E0),
     active = Color(0xFFF0EAF8),
-    danger = Color(0xFFE08A86),
-    redBall = Color(0xFFE08A88),
-    blueBall = Color(0xFF7BA3C9),
+    danger = Color(0xFFC14441),
+    redBall = Color(0xFFED514B),
+    blueBall = Color(0xFF397FE4),
     accent = Color(0xFFB8A6D6),
     warning = Color(0xFFE8C07A),
     lines = listOf(
@@ -162,7 +162,7 @@ val WisteriaPalette = Palette(
         Color(0xFFB8A6D6),
         Color(0xFFD4C4EA),
         Color(0xFFE8C07A),
-        Color(0xFFE08A88),
+        Color(0xFFED514B),
         Color(0xFF8A8680),
     ),
 )
@@ -170,33 +170,33 @@ val WisteriaPalette = Palette(
 val NightPalette = Palette(
     id = "night",
     label = "夜色",
-    primary = Color(0xFFB7E4D0),
+    primary = Color(0xFFB9E7D6),
     fill = Color(0xFFA8DCC4),
     cta = Color(0xFF8FCBB0),
     active = Color(0xFF2A3D34),
     danger = Color(0xFFE8A09C),
-    redBall = Color(0xFFE08A88),
-    blueBall = Color(0xFF8BB0D0),
+    redBall = Color(0xFFFF8981),
+    blueBall = Color(0xFF82B7FF),
     accent = Color(0xFF8FCBB0),
     warning = Color(0xFFE8C07A),
     lines = listOf(
-        Color(0xFFB7E4D0),
+        Color(0xFFB9E7D6),
         Color(0xFF8FCBB0),
         Color(0xFFA8DCC4),
         Color(0xFFE8C07A),
-        Color(0xFFE08A88),
+        Color(0xFFED514B),
         Color(0xFF9A9A98),
     ),
-    canvas = Color(0xFF161618),
-    chrome = Color(0xFF1E1E20),
-    card = Color(0xFF262628),
-    ink = Color(0xFFF3F1EE),
-    muted = Color(0xFFA3A09C),
+    canvas = Color(0xFF12211F),
+    chrome = Color(0xFF1E312E),
+    card = Color(0xFF1E312E),
+    ink = Color(0xFFE7F4EF),
+    muted = Color(0xFFA0B7AF),
     onPrimary = Color(0xFFFDFDFD),
     onFill = Color(0xFF1A2E26),
-    hairline = Color(0xFF3A3A3C),
-    chromeLine = Color(0xFF2C2C2E),
-    soft = Color(0xFF2C2C2E),
+    hairline = Color(0xFF304540),
+    chromeLine = Color(0xFF293F39),
+    soft = Color(0xFF293F39),
     wheel = Color(0xFF3A3220),
     wheelEdge = Color(0xFF6E6E6C),
     miss = Color(0xFF6E6E6C),
@@ -261,8 +261,8 @@ fun LotteryTheme(paletteId: String = PinePalette.id, content: @Composable () -> 
     val palette = paletteOf(paletteId)
     val scheme = if (palette.dark) {
         darkColorScheme(
-            primary = palette.fill,
-            onPrimary = palette.onFill,
+            primary = palette.primary,
+            onPrimary = palette.card,
             secondary = palette.primary,
             secondaryContainer = palette.active,
             onSecondaryContainer = palette.primary,
@@ -276,8 +276,8 @@ fun LotteryTheme(paletteId: String = PinePalette.id, content: @Composable () -> 
         )
     } else {
         lightColorScheme(
-            primary = palette.fill,
-            onPrimary = palette.onFill,
+            primary = palette.primary,
+            onPrimary = palette.card,
             secondary = palette.primary,
             secondaryContainer = palette.active,
             onSecondaryContainer = palette.primary,

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +21,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Slider
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.zhongjiangme.data.PickStore
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
@@ -68,7 +80,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class MinePage { Home, Buy, Win, BuyEdit, WinEdit, Settings, Llm, Colors, About, AboutIntro, AboutLegal }
+private enum class MinePage { Home, Buy, Win, BuyEdit, WinEdit, Settings, Colors, About, AboutIntro, AboutLegal }
 
 @Composable
 fun MineScreen(
@@ -76,14 +88,16 @@ fun MineScreen(
     dataEpoch: Int,
     paletteId: String,
     onPalette: (String) -> Unit,
+    onSaved: () -> Unit,
+    onBrowse: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val store = remember { HistoryStore(context) }
     var page by remember { mutableStateOf(MinePage.Home) }
-    var llm by remember { mutableStateOf<LlmConfig?>(null) }
-    var note by remember { mutableStateOf("") }
-    var noteBad by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+    val savedCount = remember(page, dataEpoch) { PickStore(context).loadAll().size }
+    var dataInfo by remember { mutableStateOf(emptyMap<String, String>()) }
     var buys by remember { mutableStateOf(emptyList<HistoryBet>()) }
     var wins by remember { mutableStateOf(emptyList<HistoryBet>()) }
     var pendingDelete by remember { mutableStateOf<HistoryBet?>(null) }
@@ -96,21 +110,29 @@ fun MineScreen(
     }
 
     LaunchedEffect(page) {
-        if (page == MinePage.Buy || page == MinePage.Win) reloadHistory()
+        if (page == MinePage.Buy || page == MinePage.Win || page == MinePage.Home) reloadHistory()
     }
     LaunchedEffect(dataEpoch) {
+        dataInfo = withContext(Dispatchers.IO) {
+            listOf("ssq", "dlt").associateWith { id ->
+                runCatching {
+                    val page = api.rows(id, "", 1, 1)
+                    val latest = page.items.firstOrNull()
+                    if (latest == null) "暂无记录" else "${page.total} 期 · 截至 ${latest.date}"
+                }.getOrDefault("查看记录")
+            }
+        }
         val rows = withContext(Dispatchers.IO) {
             runCatching { HistorySettle.run(api, store) }
             store.all()
         }
         buys = rows
         wins = rows.filter { it.won }
-        llm = withContext(Dispatchers.IO) { runCatching { api.llm() }.getOrNull() }
     }
 
     BackHandler(enabled = page != MinePage.Home) {
         page = when (page) {
-            MinePage.Llm, MinePage.Colors, MinePage.About -> MinePage.Settings
+            MinePage.Colors, MinePage.About -> MinePage.Settings
             MinePage.AboutIntro, MinePage.AboutLegal -> MinePage.About
             MinePage.BuyEdit -> MinePage.Buy
             MinePage.WinEdit -> MinePage.Win
@@ -118,20 +140,47 @@ fun MineScreen(
         }
     }
 
+    if (settings) ModelSettings(api) { settings = false }
     when (page) {
         MinePage.Home -> Column(
             modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            MineEntry("购买历史") {
-                reloadHistory()
-                page = MinePage.Buy
+            Panel {
+                Text("我的记录", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                ProfileRow(Icons.Outlined.StarBorder, "我的预选", "$savedCount 注", onSaved)
+                HorizontalDivider(color = Hairline)
+                ProfileRow(Icons.Outlined.History, "购买历史", "${buys.size} 注") { page = MinePage.Buy }
+                HorizontalDivider(color = Hairline)
+                ProfileRow(Icons.Outlined.EmojiEvents, "中奖历史", "${wins.size} 注") { page = MinePage.Win }
             }
-            MineEntry("中奖历史") {
-                reloadHistory()
-                page = MinePage.Win
+            Panel {
+                ProfileRow(Icons.Outlined.AutoAwesome, "AI 设置", "大模型设置") { settings = true }
+                HorizontalDivider(color = Hairline)
+                Text("主题配色", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Palettes.forEach { palette ->
+                        Column(Modifier.weight(1f).clickable { onPalette(palette.id) }.padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            val swatch = if (palette.dark) palette.card else palette.primary
+                            Box(Modifier.size(32.dp).background(swatch, CircleShape), contentAlignment = Alignment.Center) {
+                                if (paletteId == palette.id) Icon(Icons.Filled.Check, "当前", Modifier.size(19.dp), tint = Color.White)
+                            }
+                            Text(palette.label, fontSize = 12.sp)
+                        }
+                    }
+                }
             }
-            MineEntry("系统设置") { page = MinePage.Settings }
+            Panel {
+                Text("开奖数据", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                ProfileRow(Icons.Outlined.CalendarMonth, "双色球", dataInfo["ssq"].orEmpty()) { onBrowse("ssq") }
+                HorizontalDivider(color = Hairline)
+                ProfileRow(Icons.Outlined.CalendarMonth, "大乐透", dataInfo["dlt"].orEmpty()) { onBrowse("dlt") }
+            }
+            Panel {
+                ProfileRow(Icons.Outlined.Settings, "系统设置", "颜色与关于") { page = MinePage.Settings }
+            }
         }
         MinePage.Buy -> HistoryList(
             title = "购买历史",
@@ -177,7 +226,7 @@ fun MineScreen(
         MinePage.Settings -> Column(modifier.fillMaxSize()) {
             MineHead("系统设置") { page = MinePage.Home }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                MineEntry("大模型设置") { page = MinePage.Llm }
+                MineEntry("AI 设置 · 大模型设置") { settings = true }
                 MineEntry("颜色设置") { page = MinePage.Colors }
                 MineEntry("关于中了么") { page = MinePage.About }
             }
@@ -227,19 +276,6 @@ fun MineScreen(
                 }
             }
         }
-        MinePage.Llm -> Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            MineHead("大模型设置") { page = MinePage.Settings }
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Note(note, noteBad)
-                llm?.let { cfg ->
-                    LlmCard(api, cfg) { saved, message, bad ->
-                        llm = saved
-                        note = message
-                        noteBad = bad
-                    }
-                }
-            }
-        }
     }
 
     pendingDelete?.let { row ->
@@ -270,6 +306,48 @@ fun MineScreen(
             dismissButton = { DialogAction("取消") { confirmClearBuy = false } },
             title = { Text("清空购买历史") },
         )
+    }
+}
+
+@Composable
+private fun ProfileRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(icon, null, Modifier.size(22.dp), tint = Primary)
+        Text(title, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Text(subtitle, color = Muted, fontSize = 13.sp)
+        Text("›", color = Muted, fontSize = 21.sp)
+    }
+}
+
+@Composable
+fun ModelSettings(api: LotteryApi, onClose: () -> Unit) {
+    var config by remember { mutableStateOf<LlmConfig?>(null) }
+    var note by remember { mutableStateOf("") }
+    var bad by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    LaunchedEffect(api) {
+        val result = withContext(Dispatchers.IO) { runCatching { api.llm() } }
+        result.onSuccess { config = it }.onFailure {
+            bad = true
+            note = it.message ?: "配置读取失败"
+        }
+    }
+    LotterySheet("AI 设置 · 大模型", onClose) {
+        Note(note, bad)
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (config == null && !bad) Text("读取配置中…", color = Muted)
+            config?.let { cfg ->
+                LlmCard(api, cfg, onSaved = {
+                    android.widget.Toast.makeText(context, "大模型配置已保存", android.widget.Toast.LENGTH_SHORT).show()
+                    onClose()
+                }) { updated, message, failed ->
+                    config = updated
+                    bad = failed
+                    note = message
+                }
+            }
+        }
     }
 }
 
@@ -365,27 +443,27 @@ private const val ABOUT_INTRO =
     "中了么是本地运行的双色球、大乐透工具。底部可切换查询、选号、分析、我的。查询、选号、分析页顶部可切换彩种。\n\n" +
         "一、查询\n" +
         "1. 打开「查询」，先选双色球或大乐透。\n" +
-        "2. 上方显示最新开奖。下方滚轮可滑动期号，点「查询」查看该期。未开奖的期会显示未开奖。\n" +
-        "3. 右上角「+」进入扫一扫。对准彩票拍照后，会按票面期号核奖，并写入购买历史。\n\n" +
+        "2. 点「按期查询」可按期号或开奖日期查找。点进开奖详情后，可切换上期、下期，或点「核对本期」输入号码。\n" +
+        "3. 点「手动核奖」可核对最新一期。也可以点右上角「扫一扫」拍摄彩票，按票面期号核奖并写入购买历史。\n\n" +
         "二、选号\n" +
         "1. 打开「选号」，在选号区选择双色球或大乐透。\n" +
-        "2. 点「自由随机」「分析规则」「内置算法」或「AI选号」生成号码。AI 选号需先在系统设置里配置大模型。\n" +
+        "2. 选好方式和注数，再点生成按钮。选择「AI 选号」后，可直接点「AI 设置」配置模型。\n" +
         "3. 点「选号偏好」可设置注数、守号、固定与排除、条件、连号、冷热遗漏、是否排除历史已开组合。\n" +
         "4. 结果出来后，可单注加入预选，或点「全部预选」。\n" +
         "5. 切到预选区，可改倍数、大乐透追加、删除、清空、复制。点「手动输入」可自选双色球或大乐透号码加入预选。点「展示」可放大查看，确认后点「已购买」，会记入下一期购买历史。\n" +
-        "6. 右上角「?」可查看各选号方式的说明。\n\n" +
+        "6. 点右上角「说明」可查看各选号方式的介绍。\n\n" +
         "三、分析\n" +
-        "1. 打开「分析」，选择彩种后点分析项目。\n" +
-        "2. 进入后可切换近 50 / 100 / 200 / 500 期或全部。\n" +
+        "1. 选择彩种后，可查看近 10、30 或 100 期的频率、遗漏和和值。\n" +
+        "2. 在「全部分析」中选择具体项目，可切换统计期数。\n" +
         "3. 图表和走势图可点全屏查看。向右滑动返回分析列表；刚返回后，向左滑动可回到刚才的分析。\n\n" +
         "四、扫一扫核奖\n" +
         "查询页右上角进入扫一扫，允许相机后拍照。识别成功后显示奖级，记录会进入购买历史；若已中奖，也会进入中奖历史。\n\n" +
         "五、我的\n" +
         "1. 购买历史、中奖历史可查看统计。右上角「+」可手工录入，记录可删除。购买历史可清空。\n" +
         "2. 开奖后，未开奖的购买记录会自动核奖。\n" +
-        "3. 系统设置里可配置大模型、切换颜色、查看关于中了么。\n" +
+        "3. 在「我的」可直接打开「AI 设置」或切换主题配色。在「系统设置」中可查看关于中了么。\n" +
         "4. 大模型设置：选择提供商，填写 Base URL、API Key、模型和 Temperature，保存后可测试连接。Ollama 请填电脑的局域网地址，不要填 127.0.0.1。\n" +
-        "5. 分享配置：点大模型设置卡片右上角分享图标，校验通过后会弹出链接，点「复制」发给对方。对方点导入图标，贴上链接后确定即可。配置有问题不会覆盖当前设置。\n" +
+        "5. 点分享图标并通过连接测试后可复制配置链接。链接包含完整配置，请勿公开。接收方可点导入图标，粘贴链接并确认。\n" +
         "6. 颜色设置里可选青松、晴蓝、暮橙、桃粉、紫藤、夜色。\n\n" +
         "六、数据\n" +
         "开奖数据保存在本机。启动后如能联网，会尝试同步官网近期开奖。购买历史、预选和大模型设置在卸载重装后仍可恢复。首次使用如系统询问文件访问权限，请允许，以便备份这些数据。\n\n" +
@@ -617,7 +695,7 @@ private fun parsePrize(hint: String): Int {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LlmCard(api: LotteryApi, cfg: LlmConfig, onDone: (LlmConfig, String, Boolean) -> Unit) {
+private fun LlmCard(api: LotteryApi, cfg: LlmConfig, onSaved: () -> Unit, onDone: (LlmConfig, String, Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     var provider by remember(cfg.provider) { mutableStateOf(cfg.provider) }
     var base by remember(cfg.baseUrl) { mutableStateOf(cfg.baseUrl) }
@@ -630,15 +708,17 @@ private fun LlmCard(api: LotteryApi, cfg: LlmConfig, onDone: (LlmConfig, String,
     var importOpen by remember { mutableStateOf(false) }
     var shareText by remember { mutableStateOf("") }
     val current = cfg.providers.firstOrNull { it.id == provider }
+    val sameEndpoint = provider == cfg.provider && base.trim().trimEnd('/') == cfg.baseUrl.trimEnd('/')
     val clipboard = LocalClipboardManager.current
 
-    Panel {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(if (cfg.configured) "已配置" else "未配置", color = if (cfg.configured) Primary else Muted, fontSize = 13.sp)
+            val configured = sameEndpoint && cfg.configured
+            Text(if (configured) "已配置" else "未配置", color = if (configured) Primary else Muted, fontSize = 13.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
@@ -688,7 +768,7 @@ private fun LlmCard(api: LotteryApi, cfg: LlmConfig, onDone: (LlmConfig, String,
                 readOnly = true,
                 label = { Text("提供商") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
-                modifier = Modifier.menuAnchor().fillMaxWidth(),
+                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, !busy).fillMaxWidth(),
             )
             ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 cfg.providers.forEach { p ->
@@ -698,6 +778,7 @@ private fun LlmCard(api: LotteryApi, cfg: LlmConfig, onDone: (LlmConfig, String,
                             provider = p.id
                             base = p.baseUrl
                             model = p.defaultModel
+                            key = ""
                             open = false
                         },
                     )
@@ -712,21 +793,36 @@ private fun LlmCard(api: LotteryApi, cfg: LlmConfig, onDone: (LlmConfig, String,
             singleLine = true,
             label = { Text("API Key") },
             visualTransformation = PasswordVisualTransformation(),
-            placeholder = { Text(if (current?.needKey == false) "Ollama 可留空" else cfg.apiKeyMasked.ifBlank { "保存后显示脱敏" }) },
+            placeholder = {
+                val hint = when {
+                    current?.needKey == false -> "Ollama 可留空"
+                    sameEndpoint && cfg.apiKeyMasked.isNotEmpty() -> "已保存，留空沿用"
+                    else -> "请输入 API Key"
+                }
+                Text(hint)
+            },
         )
         OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("模型") })
         if (!current?.models.isNullOrEmpty()) {
             ChipRow(current!!.models.map { it to it }, model) { model = it }
         }
-        OutlinedTextField(temp, { temp = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Temperature") })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("温度 · Temperature", fontSize = 14.sp)
+            Text(temp, color = Primary, fontWeight = FontWeight.SemiBold)
+        }
+        Slider(
+            value = temp.toFloatOrNull() ?: 0.4f,
+            onValueChange = { temp = "%.1f".format(java.util.Locale.ROOT, it) },
+            valueRange = 0f..2f, steps = 19, enabled = !busy,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryButton("保存", !busy, {
                 scope.launch {
                     busy = true
                     try {
-                        val saved = withContext(Dispatchers.IO) { api.saveLlm(provider, base.trim(), model.trim(), temp.trim(), key.trim()) }
+                        withContext(Dispatchers.IO) { api.saveLlm(provider, base.trim(), model.trim(), temp.trim(), key.trim()) }
                         key = ""
-                        onDone(saved, "大模型配置已保存", false)
+                        onSaved()
                     } catch (e: Exception) {
                         onDone(cfg, e.message ?: "保存失败", true)
                     } finally {
@@ -811,10 +907,10 @@ private fun LlmCard(api: LotteryApi, cfg: LlmConfig, onDone: (LlmConfig, String,
     if (shareText.isNotBlank()) {
         AlertDialog(
             onDismissRequest = { shareText = "" },
-            title = { Text("分享链接") },
-            text = { Text(shareText) },
+            title = { Text("分享 AI 配置") },
+            text = { Text("链接包含完整配置。若已填写 API Key，收到链接的人也能使用该密钥。请只分享给可信的人。") },
             confirmButton = {
-                DialogAction("复制") {
+                DialogAction("复制链接") {
                     clipboard.setText(AnnotatedString(shareText))
                     shareText = ""
                 }

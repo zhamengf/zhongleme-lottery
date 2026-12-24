@@ -30,11 +30,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
@@ -58,11 +56,11 @@ import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SpaceBar
 import androidx.compose.material.icons.outlined.Timeline
-import androidx.compose.material.icons.outlined.TrendingFlat
+import androidx.compose.material.icons.automirrored.outlined.TrendingFlat
 import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Fullscreen
@@ -117,6 +115,7 @@ import app.zhongjiangme.data.AnalysisResult
 import app.zhongjiangme.data.ChartBlock
 import app.zhongjiangme.data.LotteryApi
 import app.zhongjiangme.data.Meta
+import app.zhongjiangme.data.OpsItem
 import app.zhongjiangme.data.TableBlock
 import app.zhongjiangme.data.TrendBlock
 import app.zhongjiangme.data.TrendRow
@@ -130,11 +129,23 @@ private data class AnalysisPlace(val step: Int, val game: String? = null, val mo
 fun AnalysisScreen(
     api: LotteryApi,
     gameId: String,
+    onGame: (String) -> Unit,
+    recent: List<OpsItem>,
+    trendRequested: Boolean,
+    onTrendHandled: () -> Unit,
     modifier: Modifier = Modifier,
     onLockPager: (Boolean) -> Unit = {},
 ) {
     var meta by remember { mutableStateOf(Meta.fallback()) }
-    var game by remember { mutableStateOf(gameId.ifBlank { "ssq" }) }
+    var metric by remember { mutableStateOf("frequency") }
+    val overviewScroll = rememberScrollState()
+    LaunchedEffect(trendRequested) {
+        if (trendRequested) {
+            metric = "sum"
+            overviewScroll.scrollTo(0)
+            onTrendHandled()
+        }
+    }
     var place by remember { mutableStateOf(AnalysisPlace(0)) }
     var forward by remember { mutableStateOf<AnalysisPlace?>(null) }
     LaunchedEffect(Unit) {
@@ -147,7 +158,7 @@ fun AnalysisScreen(
     fun goBack() {
         if (place.step > 0) {
             forward = place
-            place = AnalysisPlace(0, game)
+            place = AnalysisPlace(0, gameId)
         }
     }
     fun goForward() {
@@ -171,19 +182,23 @@ fun AnalysisScreen(
     ) { here ->
         when (here.step) {
             0 -> AnalysisHub(
-                game = game,
+                game = gameId,
+                recent = recent,
+                scroll = overviewScroll,
+                metric = metric,
+                onMetric = { metric = it },
                 modules = meta.modules,
-                onGame = { game = it },
+                onGame = onGame,
                 onOpen = {
                     forward = null
-                    place = AnalysisPlace(1, game, it)
+                    place = AnalysisPlace(1, gameId, it)
                 },
             )
             else -> AnalysisDetail(
                 api = api,
-                gameId = here.game ?: game,
+                gameId = here.game ?: gameId,
                 moduleId = here.module ?: meta.modules.first().id,
-                gameName = if ((here.game ?: game) == "dlt") "大乐透" else "双色球",
+                gameName = if ((here.game ?: gameId) == "dlt") "大乐透" else "双色球",
                 moduleTitle = meta.modules.firstOrNull { it.id == here.module }?.title ?: "分析",
                 windows = meta.windows.map { it.id to it.label },
                 onBack = { goBack() },
@@ -196,17 +211,22 @@ fun AnalysisScreen(
 @Composable
 private fun AnalysisHub(
     game: String,
+    recent: List<OpsItem>,
+    scroll: androidx.compose.foundation.ScrollState,
+    metric: String,
+    onMetric: (String) -> Unit,
     modules: List<app.zhongjiangme.data.ModuleInfo>,
     onGame: (String) -> Unit,
     onOpen: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GameSwitch(game, onPick = onGame)
-        HorizontalDivider(color = Hairline, thickness = 1.dp)
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (recent.isNotEmpty()) DrawOverview(game, recent, metric, onMetric)
+            Text("全部分析", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             modules.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { item ->
@@ -240,9 +260,91 @@ private fun AnalysisHub(
     }
 }
 
+@Composable
+private fun DrawOverview(game: String, recent: List<OpsItem>, metric: String, onMetric: (String) -> Unit) {
+    var period by remember { mutableStateOf(30) }
+    var special by remember(game) { mutableStateOf(false) }
+    val spec = remember(game) { Meta.fallback().game(game) }
+    val max = if (special) spec.specialMax else spec.mainMax
+    val label = if (special) spec.specialLabel else spec.mainLabel
+    val rows = remember(period, recent) { recent.take(period) }
+    val sum = metric == "sum"
+    val gap = metric == "omission"
+    val details = remember(rows, metric, special, max) {
+        val groups = rows.map { (if (special) it.special else it.main).mapNotNull(String::toIntOrNull) }
+        if (sum) rows.mapIndexed { index, row -> row.issue to groups[index].sum() }
+        else (1..max).map { n ->
+            val value = if (gap) {
+                val missed = groups.indexOfFirst { n in it }
+                if (missed == -1) groups.size else missed
+            } else groups.count { n in it }
+            "%02d".format(n) to value
+        }
+    }
+    val bars = if (sum) details.take(10).asReversed() else details.sortedByDescending { it.second }.take(10)
+    Panel {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val title = when (metric) {
+                "sum" -> "和值走势"
+                "omission" -> "当前遗漏"
+                else -> "出现次数"
+            }
+            Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            listOf(10, 30, 100).forEach { n ->
+                Text("${n}期", Modifier.clip(CircleShape).background(if (period == n) Active else Card)
+                    .clickable { period = n }.padding(8.dp), color = if (period == n) Primary else Muted, fontSize = 13.sp)
+            }
+        }
+        Segmented(listOf("frequency" to "频率", "omission" to "遗漏", "sum" to "和值"),
+            metric, Modifier.fillMaxWidth(), onMetric)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            val caption = when {
+                sum -> "最近 ${bars.size} 期 · 期号末三位"
+                gap -> "前 ${bars.size} 个号码 · 期"
+                else -> "前 ${bars.size} 个号码 · 次"
+            }
+            Text(caption, color = Muted, fontSize = 12.sp)
+            Text("$label ⇄ ${if (special) spec.mainLabel else spec.specialLabel}",
+                Modifier.clickable { special = !special }.padding(vertical = 8.dp), color = Primary, fontSize = 13.sp)
+        }
+        MiniBars(bars.map { it.first.takeLast(3) }, bars.map { it.second.toDouble() },
+            Modifier.height(166.dp), fit = true)
+    }
+    Panel {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label + if (sum) "和值统计" else "号码明细", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("近 ${rows.size} 期", color = Muted, fontSize = 13.sp)
+        }
+        if (sum) {
+            val values = details.map { it.second }
+            Text("最低 ${values.min()}    平均 ${"%.1f".format(values.average())}    最高 ${values.max()}", color = Primary)
+            details.take(10).forEach { (issue, total) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("第 $issue 期", fontSize = 14.sp)
+                    Text(total.toString(), fontWeight = FontWeight.Bold)
+                }
+            }
+        } else {
+            details.chunked(7).forEach { line ->
+                Row(Modifier.fillMaxWidth()) {
+                    line.forEach { (number, value) ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Ball(number, if (special) BlueBall else RedBall, false)
+                            val prefix = if (gap && value == rows.size) "≥" else ""
+                            Text("$prefix$value" + if (gap) "期" else "次", color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                    if (line.size < 7) Box(Modifier.weight((7 - line.size).toFloat()))
+                }
+            }
+        }
+    }
+}
+
 private fun moduleIcon(id: String): ImageVector = when (id) {
     "frequency" -> Icons.Outlined.Whatshot
-    "trend" -> Icons.Outlined.ShowChart
+    "trend" -> Icons.AutoMirrored.Outlined.ShowChart
     "omission" -> Icons.Outlined.HourglassEmpty
     "streak" -> Icons.Outlined.Repeat
     "shape" -> Icons.Outlined.Category
@@ -253,7 +355,7 @@ private fun moduleIcon(id: String): ImageVector = when (id) {
     "neighbor" -> Icons.Outlined.Hub
     "repeat" -> Icons.Outlined.Replay
     "skip_repeat" -> Icons.Outlined.SkipNext
-    "slant" -> Icons.Outlined.TrendingFlat
+    "slant" -> Icons.AutoMirrored.Outlined.TrendingFlat
     "amplitude" -> Icons.Outlined.Timeline
     "consecutive" -> Icons.Outlined.LinearScale
     "cooccur" -> Icons.Outlined.AccountTree
@@ -261,7 +363,7 @@ private fun moduleIcon(id: String): ImageVector = when (id) {
     "tail_road" -> Icons.Outlined.Route
     "same_tail" -> Icons.Outlined.FilterNone
     "special" -> Icons.Outlined.Circle
-    "special_trend" -> Icons.Outlined.ShowChart
+    "special_trend" -> Icons.AutoMirrored.Outlined.ShowChart
     "randomness" -> Icons.Outlined.Casino
     "backtest" -> Icons.Outlined.Science
     else -> Icons.Outlined.BarChart
